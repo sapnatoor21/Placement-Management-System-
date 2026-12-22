@@ -1,0 +1,25 @@
+EMAIL / MAILJET SETUP
+
+1. Open server/.env (create it by copying server/.env.example).
+2. Set these values using your own NEW Mailjet SMTP credentials:
+   EMAIL_PROVIDER=smtp
+   SMTP_HOST=in-v3.mailjet.com
+   SMTP_PORT=587
+   SMTP_SECURE=false
+   SMTP_USER=YOUR_MAILJET_API_KEY
+   SMTP_PASS=YOUR_MAILJET_SECRET_KEY
+   MAIL_FROM="Placement Management System <your-verified-sender@example.com>"
+   MAIL_REPLY_TO=your-verified-sender@example.com
+   ENQUIRY_NOTIFICATION_EMAIL=your-notification-address@example.com
+
+3. MAIL_FROM must use a sender address verified and active in your Mailjet account.
+4. Never share server/.env or commit it to Git.
+5. From the server folder, run:
+   node test-mailer.js
+   Optional: add TEST_EMAIL=your-real-email@example.com to server/.env to send a test message.
+6. Restart the backend after editing .env:
+   npm run dev
+
+Student registration creates the account directly and does not send a registration OTP.
+Email OTP is still available for sign-in and password reset.
+This archive contains no real API keys, passwords, or private .env file.

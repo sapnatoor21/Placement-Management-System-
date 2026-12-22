@@ -1,0 +1,104 @@
+PLACEMENT MANAGEMENT SYSTEM — START HERE
+========================================
+
+IMPORTANT
+- Extract this ZIP into a NEW folder.
+- Do not copy the new files over a running/old folder selectively.
+- Do not add your real server/.env file to a shared ZIP or commit it.
+- Keep MongoDB, Cloudinary, AI, Mailjet and Judge0 credentials only in your local server/.env.
+
+REQUIREMENTS
+- Node.js 20.19+ or 22.12+ (recommended: Node.js 22 LTS)
+- npm
+- MongoDB Atlas/local MongoDB
+
+INSTALL (PowerShell)
+1. Open the extracted Placement-Management-System folder in VS Code.
+2. Open a terminal at the project root (the folder containing this file).
+3. Run:
+
+   npm install
+   npm --prefix client install
+   npm --prefix server install
+
+4. Copy server/.env.example to server/.env.
+5. Fill at least:
+
+   PORT=5000
+   CLIENT_URL=http://localhost:5173
+   MONGODB_URI=your_mongodb_connection_string
+   JWT_SECRET=your_long_random_secret
+
+6. Keep the demo admin values in server/.env for local testing, or set your own:
+
+   ADMIN_EMAIL=admin@gmail.com
+   ADMIN_PASSWORD=admin123
+   ADMIN_NAME=KMV Placement Cell Admin
+
+   Change this demo password before using the project outside local development.
+
+CREATE / RESET THE ADMIN ACCOUNT
+From the project root, run:
+
+   npm --prefix server run seed:admin
+
+Or, from inside the server folder:
+
+   npm run seed:admin
+
+The command creates or updates the admin account in MongoDB using ADMIN_EMAIL
+and ADMIN_PASSWORD from server/.env. Then sign in with those exact credentials.
+
+CHECK SOURCE SYNTAX
+From the project root:
+
+   npm run check:all
+
+START FRONTEND + BACKEND TOGETHER
+From the project root:
+
+   npm run dev
+
+Keep this terminal open. The client runs at http://localhost:5173 and the API
+runs at http://localhost:5000. Stop both with Ctrl+C.
+
+ALTERNATIVE: TWO TERMINALS
+Terminal 1 (project root):
+   npm --prefix server run dev
+
+Terminal 2 (project root):
+   npm --prefix client run dev
+
+HEALTH CHECK
+Open http://localhost:5000/api/health
+Expected response includes success: true and database: connected.
+
+STUDENT REGISTRATION
+- Student registration creates the account and signs the student in directly.
+- No email OTP is required during student registration.
+- Email OTP remains available as an optional sign-in method and for password reset.
+- Course and semester fields include an Other option with a write-your-own field.
+
+SEED DBMS, OOP AND DSA QUESTIONS
+Run from the project root:
+
+   npm --prefix server run seed:question-banks
+
+This inserts missing authored questions and preserves existing records.
+
+COMMON NOTES
+- If the API says MONGODB_URI is missing, confirm server/.env exists and has
+  a valid MONGODB_URI. Restart the server after editing .env.
+- If the API says JWT_SECRET is missing, add a long random value to server/.env.
+- Cloud uploads require valid Cloudinary credentials.
+- AI-assisted career preparation and code execution require their respective
+  provider credentials. Judge0 is optional until code execution is used.
+- Email login OTP, password reset and staff email require a working email provider.
+- Keep the server running for reminder and weekly-report schedulers.
+- A successful local syntax check does not prove third-party accounts work.
+  Test each integration using your own credentials.
+
+SECURITY
+- Never share server/.env, API keys, database passwords or JWT secrets.
+- If any credential was exposed, rotate it with its provider.
+- Replace the demo admin password before deployment.

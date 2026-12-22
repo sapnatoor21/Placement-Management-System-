@@ -1,0 +1,14 @@
+.kmv-login-tabs{display:grid;grid-template-columns:1fr 1fr;gap:6px;padding:4px;margin-bottom:16px;border:1px solid #dce3f5;border-radius:12px;background:#f5f6ff}
+.kmv-login-tabs button{padding:9px 12px;border-radius:9px;font-size:12px;font-weight:700;color:#66739a}
+.kmv-login-tabs button.active{background:#20245b;color:#fff}
+.kmv-login-input{display:flex;align-items:center;gap:10px;margin-top:7px;padding:0 12px;border:1px solid #dce3f5;border-radius:10px;background:#fff;color:#66739a}
+.kmv-login-input:focus-within{border-color:#3154b8;box-shadow:0 0 0 2px #3154b81a}
+.kmv-login-input input{width:100%;min-width:0;padding:11px 0;border:0;outline:0;background:transparent;color:#252b63;font-size:13px}
+.kmv-login-input button{display:flex;align-items:center}
+.kmv-login-primary,.kmv-login-secondary{width:100%;padding:11px 12px;border-radius:10px;font-size:12px;font-weight:700}
+.kmv-login-primary{background:#3154b8;color:#fff}
+.kmv-login-primary:disabled,.kmv-login-secondary:disabled{opacity:.55;cursor:not-allowed}
+.kmv-login-secondary{border:1px solid #dce3f5;background:#fff;color:#20245b}
+.kmv-login-error,.kmv-login-notice{margin-bottom:12px;padding:10px 12px;border-radius:9px;font-size:12px;line-height:1.5}
+.kmv-login-error{border:1px solid #fecaca;background:#fff1f2;color:#9f1239}
+.kmv-login-notice{border:1px solid #bfdbfe;background:#eff6ff;color:#1e40af}

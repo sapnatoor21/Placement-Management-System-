@@ -1,0 +1,84 @@
+@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Manrope:wght@400;500;600;700;800&display=swap');
+@import "tailwindcss";
+
+@theme {
+  --color-kmv-navy: #20245b;
+  --color-kmv-blue: #3154b8;
+  --color-kmv-soft: #f5f6ff;
+  --color-kmv-border: #dce3f5;
+  --font-sans: "DM Sans", Inter, ui-sans-serif, system-ui, sans-serif;
+}
+
+@layer base {
+  :root {
+    --kmv-primary: #3154b8;
+    --kmv-primary-strong: #263b91;
+    --kmv-navy: #20245b;
+    --kmv-blue-dark: #29377f;
+    --kmv-bg: #f4f5fc;
+    --kmv-card: #ffffff;
+    --kmv-border: #dfe3f2;
+    --kmv-text: #20245b;
+    --kmv-muted: #7380a2;
+    color-scheme: light;
+  }
+  html { min-width: 320px; scroll-behavior: smooth; }
+  body { margin: 0; background: var(--kmv-bg); color: var(--kmv-text); font-family: "DM Sans", "Manrope", Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; -webkit-font-smoothing: antialiased; }
+  button, input, select, textarea { font: inherit; }
+  button { cursor: pointer; }
+  button:disabled { cursor: not-allowed; }
+  a { color: inherit; }
+  :focus-visible { outline: 3px solid rgb(49 84 184 / 30%); outline-offset: 2px; }
+  ::selection { background: #dbe4ff; color: #20245b; }
+}
+
+/* Shared visual language based on the supplied KMV dashboard reference. */
+.kmv-panel, .kmv-card { background: #fff; border: 1px solid var(--kmv-border); border-radius: 17px; box-shadow: 0 3px 14px rgb(32 36 91 / 3%); }
+.kmv-section-title { color: var(--kmv-navy); font-weight: 800; letter-spacing: -.025em; }
+.kmv-app-shell { background: #f4f5fc; min-height: 100vh; }
+.kmv-topbar { background: rgb(255 255 255 / 96%); border-bottom: 1px solid #e1e5f2; box-shadow: 0 2px 10px rgb(32 36 91 / 3%); }
+.kmv-page-heading { background: linear-gradient(180deg,#fff 0%,#fbfbff 100%); border-bottom: 1px solid #e1e5f2; }
+.kmv-content { width: 100%; max-width: 1440px; margin: 0 auto; }
+.kmv-sidebar { background: #20245b; color: #fff; border-right: 1px solid #30366f; }
+.kmv-sidebar-link { display:flex; align-items:center; gap:12px; width:100%; min-height:43px; padding:10px 13px; border-radius:10px; color:#c7cbe4; font-size:13px; font-weight:600; text-align:left; transition:background .18s ease,color .18s ease; }
+.kmv-sidebar-link:hover { background:rgb(255 255 255 / 8%); color:#fff; }
+.kmv-sidebar-link[aria-current="page"] { background:#405bc1; color:#fff; box-shadow:0 5px 14px rgb(9 15 64 / 22%); }
+.kmv-sidebar-link svg { width:17px; height:17px; flex:none; opacity:.9; }
+.kmv-sidebar-caption { color:#8e96c2; font-size:10px; font-weight:800; letter-spacing:.12em; text-transform:uppercase; padding:13px 12px 7px; }
+.kmv-content :is(.bg-white.rounded-2xl,.bg-white.rounded-xl) { box-shadow:0 3px 14px rgb(32 36 91 / 3%); }
+.kmv-content :is(h1,h2,h3,h4) { letter-spacing:-.025em; }
+.kmv-content :is(input,select,textarea) { border-color:#d9dfef; border-radius:9px; }
+.kmv-content :is(input,select,textarea):focus { border-color:#526bc4; box-shadow:0 0 0 3px rgb(49 84 184 / 10%); outline:none; }
+.kmv-content button:not(:disabled) { transition:transform .16s ease, box-shadow .16s ease, background-color .16s ease; }
+.kmv-content button:active { transform:translateY(1px); }
+
+::-webkit-scrollbar { width: 7px; height: 7px; }
+::-webkit-scrollbar-track { background: #f0f2fc; }
+::-webkit-scrollbar-thumb { background: #bdc7e5; border-radius: 999px; }
+::-webkit-scrollbar-thumb:hover { background: #8795c5; }
+@media (max-width: 640px) {
+  .kmv-content { padding-left: 0; padding-right: 0; }
+  .kmv-mobile-heading { font-size: 21px !important; }
+}
+@media (prefers-reduced-motion: no-preference) { button,a,input,select,textarea { transition:border-color .15s ease,background-color .15s ease,color .15s ease,box-shadow .15s ease; } }
+@media print { body { background:#fff !important; color:#111827 !important; } .no-print { display:none !important; } .print-only { display:block !important; } .print-card { border:none !important; box-shadow:none !important; padding:0 !important; } @page { size:A4; margin:12mm; } }
+
+/* Responsive safety rails shared by public pages and all role dashboards. */
+@layer base {
+  body { overflow-x: hidden; }
+  img, video, iframe, canvas, svg { max-width: 100%; }
+  input, select, textarea { min-width: 0; max-width: 100%; }
+  button, a { -webkit-tap-highlight-color: transparent; }
+}
+.kmv-app-shell { width: 100%; min-width: 0; }
+.kmv-content { min-width: 0; }
+.kmv-sidebar { max-width: min(16rem, 86vw); overflow-y: auto; overscroll-behavior: contain; }
+@media (max-width: 1023px) {
+  .kmv-page-heading { position: relative; }
+  .kmv-content { overflow-wrap: anywhere; }
+}
+@media (max-width: 640px) {
+  .kmv-mobile-heading { overflow-wrap: anywhere; }
+  .kmv-content :is(input, select, textarea) { font-size: 16px; }
+  .kmv-content table { display: block; max-width: 100%; overflow-x: auto; }
+}

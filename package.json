@@ -1,0 +1,31 @@
+{
+  "name": "placement-management-system",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Placement Management System full-stack JavaScript application",
+  "scripts": {
+    "dev": "npm run build && node server/server.js",
+    "start": "node server/server.js",
+    "build": "npm --prefix client run build",
+    "build:frontend": "npm --prefix client run build",
+    "postinstall": "npm --prefix client install && npm --prefix server install",
+    "dev:client": "npm --prefix client run dev",
+    "start:server": "npm --prefix server start",
+    "dev:server": "npm --prefix server run dev",
+    "check:server": "node server/scripts/check-syntax.js",
+    "check:client": "node scripts/check-client-syntax.cjs",
+    "check:all": "npm run check:server && npm run check:client",
+    "lint": "npm run check:all"
+  },
+  "dependencies": {
+    "@google/genai": "^3.6.1",
+    "adm-zip": "^0.6.1",
+    "docx": "^9.18.0",
+    "jspdf": "^4.2.1",
+    "livekit-client": "^2.26.3",
+    "livekit-server-sdk": "^2.20.2",
+    "recharts": "^3.11.0",
+    "sql.js": "^1.17.0",
+    "xlsx": "^0.18.5"
+  }
+}

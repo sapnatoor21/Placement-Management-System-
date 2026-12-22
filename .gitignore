@@ -1,0 +1,12 @@
+node_modules/
+**/node_modules/
+**/.env
+**/.env.*
+!**/.env.example
+client/dist/
+server/uploads/
+server/.jwt-secret
+server/.offline-db.json
+server/.offline-db.json.bak-*
+.DS_Store
+*.log
