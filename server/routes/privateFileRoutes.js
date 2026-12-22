@@ -2,16 +2,72 @@ const express = require("express");
 const multer = require("multer");
 const crypto = require("crypto");
 const mongoose = require("mongoose");
+const path = require("path");
 const streamifier = require("streamifier");
 const cloudinary = require("../config/cloudinary");
 const auth = require("../middleware/authMiddleware");
 const PrivateFile = require("../models/PrivateFile");
 
 const router = express.Router();
+const ALLOWED_PRIVATE_MIME_TYPES = new Set([
+  "application/pdf",
+  "application/msword",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  "application/vnd.ms-excel",
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  "application/vnd.ms-powerpoint",
+  "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  "text/plain",
+  "image/png",
+  "image/jpeg",
+  "image/webp",
+  "image/gif",
+]);
+const ALLOWED_PRIVATE_EXTENSIONS = new Set([
+  ".pdf",
+  ".doc",
+  ".docx",
+  ".xls",
+  ".xlsx",
+  ".ppt",
+  ".pptx",
+  ".txt",
+  ".png",
+  ".jpg",
+  ".jpeg",
+  ".webp",
+  ".gif",
+]);
+
 const upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 25 * 1024 * 1024 },
+  fileFilter: (_req, file, cb) => {
+    const ext = path.extname(String(file.originalname || "")).toLowerCase();
+    const mime = String(file.mimetype || "").toLowerCase();
+    if (ALLOWED_PRIVATE_EXTENSIONS.has(ext) && ALLOWED_PRIVATE_MIME_TYPES.has(mime)) {
+      cb(null, true);
+    } else {
+      cb(
+        new Error(
+          "Unsupported file type. Allowed formats: PDF, DOC, DOCX, XLS, XLSX, PPT, PPTX, TXT, PNG, JPG, WEBP, GIF."
+        )
+      );
+    }
+  },
 });
+
+function handlePrivateUpload(req, res, next) {
+  upload.single("file")(req, res, (err) => {
+    if (err) {
+      return res.status(400).json({
+        success: false,
+        message: err.code === "LIMIT_FILE_SIZE" ? "File exceeds the 25 MB limit." : err.message || "Invalid file.",
+      });
+    }
+    return next();
+  });
+}
 
 function uploadCloud(file, userId) {
   return new Promise((resolve, reject) => {
@@ -37,7 +93,7 @@ function getSignedDownloadUrl(publicId, ttlSeconds = 300) {
 }
 
 function ensureCloudinaryReady(res) {
-  const status = cloudinary.getCloudinaryStatus();
+  const status = cloudinary.ensureCloudinaryConfigured();
   if (!status.configured) {
     res.status(503).json({
       success: false,
@@ -83,7 +139,7 @@ router.get("/", async (req, res) => {
   }
 });
 
-router.post("/", upload.single("file"), async (req, res) => {
+router.post("/", handlePrivateUpload, async (req, res) => {
   try {
     if (!req.file) {
       return res.status(400).json({ success: false, message: "Choose a file." });
@@ -121,7 +177,7 @@ router.post("/", upload.single("file"), async (req, res) => {
   }
 });
 
-router.post("/:id/version", upload.single("file"), async (req, res) => {
+async function uploadNewVersion(req, res) {
   try {
     if (!mongoose.isValidObjectId(req.params.id)) {
       return res.status(400).json({ success: false, message: "Invalid file ID." });
@@ -139,6 +195,7 @@ router.post("/:id/version", upload.single("file"), async (req, res) => {
       mimeType: req.file.mimetype,
       originalName: req.file.originalname,
     });
+    if (req.body?.name) doc.name = String(req.body.name).slice(0, 180);
     doc.url = "";
     doc.publicId = r.public_id;
     doc.bytes = req.file.size;
@@ -154,7 +211,10 @@ router.post("/:id/version", upload.single("file"), async (req, res) => {
       message: safe.message,
     });
   }
-});
+}
+
+router.post("/:id/version", handlePrivateUpload, uploadNewVersion);
+router.put("/:id", handlePrivateUpload, uploadNewVersion);
 
 router.get("/:id/download", async (req, res) => {
   try {
@@ -291,19 +351,21 @@ router.delete("/:id", async (req, res) => {
     }
     const f = await PrivateFile.findOneAndDelete({ _id: req.params.id, owner: req.user._id });
     if (!f) return res.status(404).json({ success: false, message: "File not found." });
-    if (cloudinary.isCloudinaryConfigured()) {
+    let cloudDeletedCount = 0;
+    if (cloudinary.ensureCloudinaryConfigured().configured) {
       const publicIds = Array.from(
         new Set([f.publicId, ...(f.versions || []).map((v) => v.publicId)].filter(Boolean))
       );
       for (const publicId of publicIds) {
         try {
           await cloudinary.uploader.destroy(publicId, { resource_type: "raw", type: "authenticated" });
+          cloudDeletedCount += 1;
         } catch (e) {
           console.warn("Cloudinary file cleanup failed:", cloudinary.sanitizeCloudinaryError(e).code);
         }
       }
     }
-    return res.json({ success: true });
+    return res.json({ success: true, cloudDeletedCount });
   } catch {
     return res.status(500).json({ success: false, message: "Unable to delete file." });
   }

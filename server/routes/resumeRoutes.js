@@ -10,6 +10,7 @@ const {
   setDefaultResume,
   toggleVisibility,
   updateResume,
+  replaceResumeFile,
   deleteResume,
   previewResume,
   getAllResumes,
@@ -42,6 +43,7 @@ router.get("/default", authMiddleware, getDefaultResume);
 router.patch("/:id/default", authMiddleware, setDefaultResume);
 router.patch("/:id/visibility", authMiddleware, toggleVisibility);
 router.put("/:id", authMiddleware, updateResume);
+router.put("/:id/file", authMiddleware, handleResumeUpload, replaceResumeFile);
 router.delete("/:id", authMiddleware, deleteResume);
 router.get("/:id/preview", authMiddleware, previewResume);
 router.get("/:id/file", authMiddleware, downloadPreservedResumeFile);

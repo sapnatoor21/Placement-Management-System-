@@ -151,6 +151,7 @@ async function getFullIntegrationHealth({ checkEmail = false, checkCloudinary = 
       message: cloudinaryCheck ? cloudinaryCheck.message : cloudinary.issues[0] || "",
       missingEnv: cloudinary.missing,
       issues: cloudinary.issues,
+      cloudNameDiagnostics: cloudinary.cloudNameDiagnostics,
       localUploadsCount,
       offlineResumeRecords: resumeFiles.total,
       missingResumeFiles: resumeFiles.missing,
@@ -186,6 +187,7 @@ async function getFullIntegrationHealth({ checkEmail = false, checkCloudinary = 
     auth: {
       jwtMode,
       status: jwtMode === "env" ? "configured" : jwtMode === "dev_file" ? "dev_persistent" : "not_configured",
+      adminProvisioning: global.__adminProvisionStatus || null,
     },
   };
 }

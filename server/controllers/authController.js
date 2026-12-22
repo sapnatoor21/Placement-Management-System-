@@ -1,3 +1,4 @@
+const crypto = require("crypto");
 const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
 
@@ -8,6 +9,7 @@ const {
   sendLoginOTP,
   sendPasswordResetOTP,
   sendEmailVerificationOTP: deliverEmailVerificationOTP,
+  sendRecruiterInvitationEmail,
   sendPasswordChangedEmail,
   sendRegistrationWelcomeEmail,
 } = require("../utils/emailService");
@@ -92,7 +94,7 @@ const registerUser = async (req, res) => {
       enrollmentNumber = "",
     } = req.body || {};
 
-    if (role !== "student") {
+    if (String(role || "student").toLowerCase().trim() !== "student") {
       return res.status(403).json({
         success: false,
         message: "Public registration is available for student accounts only. Recruiter and admin accounts must be provisioned by the placement office.",
@@ -226,24 +228,105 @@ const registerUser = async (req, res) => {
 // Email + OTP
 // =====================================================
 
+const ACCOUNT_BLOCKED_STATUSES = ["Inactive", "Rejected", "Blocked"];
+
+function formatAuthUser(user) {
+  return {
+    id: user._id.toString(),
+    _id: user._id.toString(),
+    name: user.name,
+    email: user.email,
+    phone: user.phone,
+    role: user.role,
+    course: user.course,
+    semester: user.semester,
+    college: user.college,
+    companyName: user.companyName || "",
+    industry: user.industry || "",
+    location: user.location || "",
+    designation: user.designation || "",
+    isEmailVerified: Boolean(user.isEmailVerified),
+    verificationStatus: user.verificationStatus || "Pending",
+    accountStatus: user.accountStatus || (user.isActive === false ? "Inactive" : "Active"),
+    requiresPasswordSetup: Boolean(user.requiresPasswordSetup),
+  };
+}
+
+function getBlockedAccountMessage(user) {
+  if (user.accountStatus === "Blocked") {
+    return "Your account has been blocked by the administrator. Please contact the Placement Cell.";
+  }
+  if (user.accountStatus === "Rejected" || (user.role === "recruiter" && user.verificationStatus === "Rejected")) {
+    return "Your recruiter account was rejected by the Placement Cell administrator.";
+  }
+  if (user.accountStatus === "Pending Approval") {
+    return "Your email is verified and password is set, but your account is awaiting Admin approval before you can sign in.";
+  }
+  if (user.isActive === false || user.accountStatus === "Inactive") {
+    return "Your account is inactive. Please contact the Placement Cell administrator.";
+  }
+  return "";
+}
+
 const loginUser = async (req, res) => {
   try {
-    const { email, password } = req.body || {};
+    const { email, password, role: requestedRole } = req.body || {};
     if (!email || !password) {
       return res.status(400).json({ success: false, message: "Email and password are required." });
     }
     const normalizedEmail = String(email).toLowerCase().trim();
+    const normalizedRequestedRole = requestedRole ? String(requestedRole).toLowerCase().trim() : "";
+    if (normalizedRequestedRole && !["student", "recruiter", "admin"].includes(normalizedRequestedRole)) {
+      return res.status(400).json({ success: false, message: "Select a valid role (Student, Recruiter, or Admin)." });
+    }
+
     const user = await User.findOne({ email: normalizedEmail }).select("+password");
     if (!user) return res.status(401).json({ success: false, message: "Invalid email or password." });
-    if (user.isActive === false) return res.status(403).json({ success: false, message: "Your account is inactive." });
-    if (!user.isEmailVerified) return res.status(403).json({ success: false, requiresVerification: true, message: "Please verify your email address before signing in. Use Resend OTP from the registration flow." });
+
+    // Server-side role verification: frontend role selection can NEVER elevate or spoof a role.
+    if (normalizedRequestedRole && user.role !== normalizedRequestedRole) {
+      return res.status(403).json({
+        success: false,
+        message: "Selected role does not match this account. Choose the correct role in 'Login As'.",
+      });
+    }
+
+    if (user.role === "recruiter" && user.requiresPasswordSetup) {
+      if (["Rejected", "Blocked"].includes(user.accountStatus) || user.verificationStatus === "Rejected") {
+        return res.status(403).json({ success: false, message: getBlockedAccountMessage(user) });
+      }
+      return res.status(403).json({
+        success: false,
+        requiresOnboarding: true,
+        requiresVerification: true,
+        message: "Please complete first-time email OTP verification and set your own password before signing in.",
+      });
+    }
+
+    const blockedMsg = getBlockedAccountMessage(user);
+    if (blockedMsg) {
+      return res.status(403).json({ success: false, message: blockedMsg });
+    }
+
+    if (!user.isEmailVerified) {
+      return res.status(403).json({
+        success: false,
+        requiresVerification: true,
+        message: "Please verify your email address before signing in. Use Resend OTP from the verification flow.",
+      });
+    }
+
     const validPassword = await bcrypt.compare(password, user.password);
     if (!validPassword) return res.status(401).json({ success: false, message: "Invalid email or password." });
+
+    user.lastLoginAt = new Date();
+    await user.save();
+
     return res.json({
       success: true,
       message: "Login successful.",
       token: createToken(user),
-      user: { id: user._id.toString(), _id: user._id.toString(), name: user.name, email: user.email, phone: user.phone, role: user.role, course: user.course, semester: user.semester, college: user.college, companyName: user.companyName || "", industry: user.industry || "", location: user.location || "", isEmailVerified: user.isEmailVerified },
+      user: formatAuthUser(user),
     });
   } catch (error) {
     console.error("LOGIN ERROR:", error);
@@ -260,12 +343,20 @@ const verifyLoginOTP = async (
   res
 ) => {
   try {
-    const { email, otp } = req.body;
+    const { email, otp, role: requestedRole } = req.body;
 
     if (!isValidEmail(email) || !/^\d{6}$/.test(String(otp || "").trim())) {
       return res.status(400).json({
         success: false,
         message: "A valid email address and 6-digit OTP are required.",
+      });
+    }
+
+    const normalizedRequestedRole = requestedRole ? String(requestedRole).toLowerCase().trim() : "";
+    if (normalizedRequestedRole && !["student", "recruiter", "admin"].includes(normalizedRequestedRole)) {
+      return res.status(400).json({
+        success: false,
+        message: "Select a valid role (Student, Recruiter, or Admin).",
       });
     }
 
@@ -283,11 +374,25 @@ const verifyLoginOTP = async (
       });
     }
 
-    if (!user.isActive) {
+    if (normalizedRequestedRole && user.role !== normalizedRequestedRole) {
       return res.status(403).json({
         success: false,
-        message:
-          "Your account is inactive.",
+        message: "Selected role does not match this account. Choose the correct role in 'Login As'.",
+      });
+    }
+
+    const blockedLoginOtpMsg = getBlockedAccountMessage(user);
+    if (blockedLoginOtpMsg) {
+      return res.status(403).json({
+        success: false,
+        message: blockedLoginOtpMsg,
+      });
+    }
+    if (user.role === "recruiter" && user.requiresPasswordSetup) {
+      return res.status(403).json({
+        success: false,
+        requiresOnboarding: true,
+        message: "Complete first-time recruiter email verification and password setup first.",
       });
     }
 
@@ -361,6 +466,7 @@ const verifyLoginOTP = async (
     user.loginOTP = null;
     user.loginOTPExpires = null;
     user.loginOTPAttempts = 0;
+    user.lastLoginAt = new Date();
 
     await user.save();
 
@@ -370,20 +476,7 @@ const verifyLoginOTP = async (
       success: true,
       message: "Login successful.",
       token,
-
-      user: {
-        id: user._id,
-        _id: user._id,
-        name: user.name,
-        email: user.email,
-        phone: user.phone,
-        role: user.role,
-        companyName: user.companyName || "",
-        industry: user.industry || "",
-        location: user.location || "",
-        isEmailVerified:
-          user.isEmailVerified,
-      },
+      user: formatAuthUser(user),
     });
   } catch (error) {
     console.error(
@@ -408,12 +501,20 @@ const sendDirectLoginOTP = async (
   res
 ) => {
   try {
-    const { email } = req.body;
+    const { email, role: requestedRole } = req.body;
 
     if (!isValidEmail(email)) {
       return res.status(400).json({
         success: false,
         message: "Enter a valid email address.",
+      });
+    }
+
+    const normalizedRequestedRole = requestedRole ? String(requestedRole).toLowerCase().trim() : "";
+    if (normalizedRequestedRole && !["student", "recruiter", "admin"].includes(normalizedRequestedRole)) {
+      return res.status(400).json({
+        success: false,
+        message: "Select a valid role (Student, Recruiter, or Admin).",
       });
     }
 
@@ -432,11 +533,25 @@ const sendDirectLoginOTP = async (
       });
     }
 
-    if (!user.isActive) {
+    if (normalizedRequestedRole && user.role !== normalizedRequestedRole) {
       return res.status(403).json({
         success: false,
-        message:
-          "Your account is inactive.",
+        message: "Selected role does not match this account. Choose the correct role in 'Login As'.",
+      });
+    }
+
+    const blockedDirectMsg = getBlockedAccountMessage(user);
+    if (blockedDirectMsg) {
+      return res.status(403).json({
+        success: false,
+        message: blockedDirectMsg,
+      });
+    }
+    if (user.role === "recruiter" && user.requiresPasswordSetup) {
+      return res.status(403).json({
+        success: false,
+        requiresOnboarding: true,
+        message: "Complete first-time recruiter email verification and password setup first.",
       });
     }
 
@@ -547,10 +662,10 @@ const forgotPassword = async (
       });
     }
 
-    if (user.isActive === false) {
+    if (user.isActive === false || ACCOUNT_BLOCKED_STATUSES.includes(user.accountStatus)) {
       return res.status(403).json({
         success: false,
-        message: "Your account is inactive.",
+        message: getBlockedAccountMessage(user) || "Your account is inactive.",
       });
     }
 
@@ -1122,6 +1237,24 @@ const verifyEmailOTP = async (req, res) => {
       });
     }
 
+    if (user.role === "recruiter" && user.requiresPasswordSetup) {
+      user.isEmailVerified = true;
+      user.emailVerificationOTP = null;
+      user.emailVerificationOTPExpires = null;
+      user.emailVerificationOTPAttempts = 0;
+      const setupToken = crypto.randomBytes(32).toString("hex");
+      user.passwordSetupTokenHash = crypto.createHash("sha256").update(setupToken).digest("hex");
+      user.passwordSetupTokenExpires = new Date(Date.now() + 15 * 60 * 1000);
+      await user.save();
+      return res.json({
+        success: true,
+        requiresPasswordSetup: true,
+        setupToken,
+        message: "Email verified! Please create your own password to complete account setup.",
+        user: formatAuthUser(user),
+      });
+    }
+
     user.isEmailVerified = true;
     user.emailVerificationOTP = null;
     user.emailVerificationOTPExpires = null;
@@ -1133,21 +1266,7 @@ const verifyEmailOTP = async (req, res) => {
       success: true,
       message: "Email verified successfully. You are now signed in.",
       token,
-      user: {
-        id: user._id.toString(),
-        _id: user._id.toString(),
-        name: user.name,
-        email: user.email,
-        phone: user.phone,
-        role: user.role,
-        course: user.course,
-        semester: user.semester,
-        college: user.college,
-        companyName: user.companyName || "",
-        industry: user.industry || "",
-        location: user.location || "",
-        isEmailVerified: true,
-      },
+      user: formatAuthUser(user),
     });
   } catch (error) {
     console.error("VERIFY EMAIL OTP ERROR:", error.message);
@@ -1155,6 +1274,307 @@ const verifyEmailOTP = async (req, res) => {
       success: false,
       message: "Email verification failed.",
     });
+  }
+};
+
+// =====================================================
+// RECRUITER FIRST-TIME ONBOARDING (INVITE OTP -> SET PASSWORD)
+// =====================================================
+
+const INVITE_OTP_EXPIRY_MS = 15 * 60 * 1000;
+const SETUP_TOKEN_EXPIRY_MS = 15 * 60 * 1000;
+
+function hashSetupToken(rawToken) {
+  return crypto.createHash("sha256").update(String(rawToken || "")).digest("hex");
+}
+
+function verifySetupTokenHash(rawToken, storedHash) {
+  if (!rawToken || !storedHash) return false;
+  const candidate = Buffer.from(hashSetupToken(rawToken), "hex");
+  const expected = Buffer.from(storedHash, "hex");
+  if (candidate.length !== expected.length) return false;
+  return crypto.timingSafeEqual(candidate, expected);
+}
+
+const sendRecruiterSetupOTP = async (req, res) => {
+  try {
+    const { email } = req.body || {};
+    if (!isValidEmail(email)) {
+      return res.status(400).json({ success: false, message: "Enter your official invited email address." });
+    }
+    const normalizedEmail = String(email).toLowerCase().trim();
+    const user = await User.findOne({ email: normalizedEmail, role: "recruiter" }).select(
+      "+emailVerificationOTPLastSentAt"
+    );
+    if (!user) {
+      return res.status(404).json({
+        success: false,
+        message: "No invited recruiter account found for this email. Contact the Placement Cell administrator.",
+      });
+    }
+    if (["Rejected", "Blocked"].includes(user.accountStatus) || user.verificationStatus === "Rejected") {
+      return res.status(403).json({ success: false, message: getBlockedAccountMessage(user) });
+    }
+    if (!user.requiresPasswordSetup && user.isEmailVerified) {
+      return res.status(400).json({
+        success: false,
+        alreadyCompleted: true,
+        message: "This recruiter account has already completed setup. Please sign in with your email and password.",
+      });
+    }
+
+    const cooldown = checkResendCooldown(user.emailVerificationOTPLastSentAt);
+    if (!cooldown.allowed) {
+      return res.status(429).json({
+        success: false,
+        retryAfterSeconds: cooldown.retryAfterSeconds,
+        message: `Please wait ${cooldown.retryAfterSeconds}s before requesting another OTP.`,
+      });
+    }
+
+    const rate = checkOtpRequestRateLimit(normalizedEmail, "recruiter_setup");
+    if (!rate.allowed) {
+      return res.status(429).json({
+        success: false,
+        retryAfterSeconds: rate.retryAfterSeconds,
+        message: "Too many OTP requests. Please try again later.",
+      });
+    }
+
+    const otp = generateOTP();
+    user.emailVerificationOTP = hashOtp(normalizedEmail, otp, "verify");
+    user.emailVerificationOTPExpires = new Date(Date.now() + INVITE_OTP_EXPIRY_MS);
+    user.emailVerificationOTPAttempts = 0;
+    user.emailVerificationOTPLastSentAt = new Date();
+    await user.save();
+
+    try {
+      await sendRecruiterInvitationEmail({
+        to: normalizedEmail,
+        name: user.name || "",
+        companyName: user.companyName || "",
+        designation: user.designation || "",
+        otp,
+        expiresMinutes: INVITE_OTP_EXPIRY_MS / 60000,
+        recipientId: user._id,
+      });
+      user.invitationStatus = "sent";
+      user.invitationSentAt = new Date();
+      await user.save();
+      return res.json({
+        success: true,
+        email: normalizedEmail,
+        expiresInSeconds: INVITE_OTP_EXPIRY_MS / 1000,
+        resendAfterSeconds: 60,
+        message: "Verification OTP sent to your official email. It expires in 15 minutes.",
+      });
+    } catch (mailError) {
+      user.emailVerificationOTP = null;
+      user.emailVerificationOTPExpires = null;
+      user.emailVerificationOTPAttempts = 0;
+      user.emailVerificationOTPLastSentAt = null;
+      user.invitationStatus = "failed";
+      await user.save();
+      return res.status(mailError.statusCode || mailError.status || 502).json({
+        success: false,
+        errorCode: mailError.code || undefined,
+        isDomainRestriction: Boolean(mailError.isDomainRestriction),
+        sandboxMode: Boolean(mailError.sandboxMode),
+        message: mailError.message || "Unable to deliver verification OTP email.",
+      });
+    }
+  } catch (error) {
+    console.error("RECRUITER SEND SETUP OTP ERROR:", error.message);
+    return res.status(500).json({ success: false, message: "Unable to send verification OTP." });
+  }
+};
+
+const verifyRecruiterSetupOTP = async (req, res) => {
+  try {
+    const { email, otp } = req.body || {};
+    if (!isValidEmail(email) || !/^\d{6}$/.test(String(otp || "").trim())) {
+      return res.status(400).json({
+        success: false,
+        message: "A valid official email address and 6-digit OTP are required.",
+      });
+    }
+    const normalizedEmail = String(email).toLowerCase().trim();
+    const user = await User.findOne({ email: normalizedEmail, role: "recruiter" }).select(
+      "+emailVerificationOTP +emailVerificationOTPExpires +emailVerificationOTPAttempts"
+    );
+    if (!user) {
+      return res.status(404).json({ success: false, message: "Recruiter account not found." });
+    }
+    if (["Rejected", "Blocked"].includes(user.accountStatus) || user.verificationStatus === "Rejected") {
+      return res.status(403).json({ success: false, message: getBlockedAccountMessage(user) });
+    }
+    if (!user.requiresPasswordSetup && user.isEmailVerified) {
+      return res.status(400).json({
+        success: false,
+        alreadyCompleted: true,
+        message: "This recruiter account is already verified and set up. Please sign in directly.",
+      });
+    }
+    if (!user.emailVerificationOTP || !user.emailVerificationOTPExpires) {
+      return res.status(400).json({
+        success: false,
+        message: "Verification OTP not found. Please request a new OTP.",
+      });
+    }
+    if (user.emailVerificationOTPExpires < new Date()) {
+      user.emailVerificationOTP = null;
+      user.emailVerificationOTPExpires = null;
+      user.emailVerificationOTPAttempts = 0;
+      await user.save();
+      return res.status(400).json({
+        success: false,
+        message: "Verification OTP has expired. Please request a new OTP.",
+      });
+    }
+    if (Number(user.emailVerificationOTPAttempts || 0) >= OTP_MAX_ATTEMPTS) {
+      user.emailVerificationOTP = null;
+      user.emailVerificationOTPExpires = null;
+      user.emailVerificationOTPAttempts = 0;
+      await user.save();
+      return res.status(429).json({
+        success: false,
+        message: "Too many incorrect OTP attempts. Please request a new OTP.",
+      });
+    }
+
+    if (!verifyOtpHash(normalizedEmail, otp, "verify", user.emailVerificationOTP)) {
+      const nextAttempts = Number(user.emailVerificationOTPAttempts || 0) + 1;
+      if (nextAttempts >= OTP_MAX_ATTEMPTS) {
+        user.emailVerificationOTP = null;
+        user.emailVerificationOTPExpires = null;
+        user.emailVerificationOTPAttempts = 0;
+        await user.save();
+        return res.status(429).json({
+          success: false,
+          message: "Too many incorrect OTP attempts. This OTP has been invalidated; please request a new one.",
+        });
+      }
+      user.emailVerificationOTPAttempts = nextAttempts;
+      await user.save();
+      return res.status(400).json({
+        success: false,
+        attemptsRemaining: OTP_MAX_ATTEMPTS - nextAttempts,
+        message: `Invalid OTP. ${OTP_MAX_ATTEMPTS - nextAttempts} attempt(s) remaining.`,
+      });
+    }
+
+    const setupToken = crypto.randomBytes(32).toString("hex");
+    user.isEmailVerified = true;
+    user.emailVerificationOTP = null;
+    user.emailVerificationOTPExpires = null;
+    user.emailVerificationOTPAttempts = 0;
+    user.passwordSetupTokenHash = hashSetupToken(setupToken);
+    user.passwordSetupTokenExpires = new Date(Date.now() + SETUP_TOKEN_EXPIRY_MS);
+    await user.save();
+
+    return res.json({
+      success: true,
+      setupToken,
+      email: user.email,
+      name: user.name,
+      companyName: user.companyName || "",
+      message: "Email verified successfully. Please create your password to finish setup.",
+    });
+  } catch (error) {
+    console.error("RECRUITER VERIFY SETUP OTP ERROR:", error.message);
+    return res.status(500).json({ success: false, message: "OTP verification failed." });
+  }
+};
+
+const setRecruiterPassword = async (req, res) => {
+  try {
+    const { email, setupToken, newPassword, confirmPassword } = req.body || {};
+    if (!isValidEmail(email) || !setupToken || !newPassword || !confirmPassword) {
+      return res.status(400).json({
+        success: false,
+        message: "Email, verification token, and matching passwords are required.",
+      });
+    }
+    if (String(newPassword).length < 8) {
+      return res.status(400).json({
+        success: false,
+        message: "Password must be at least 8 characters long.",
+      });
+    }
+    if (newPassword !== confirmPassword) {
+      return res.status(400).json({
+        success: false,
+        message: "Passwords do not match.",
+      });
+    }
+
+    const normalizedEmail = String(email).toLowerCase().trim();
+    const user = await User.findOne({ email: normalizedEmail, role: "recruiter" }).select(
+      "+passwordSetupTokenHash +passwordSetupTokenExpires"
+    );
+    if (!user) {
+      return res.status(404).json({ success: false, message: "Recruiter account not found." });
+    }
+    if (["Rejected", "Blocked"].includes(user.accountStatus) || user.verificationStatus === "Rejected") {
+      return res.status(403).json({ success: false, message: getBlockedAccountMessage(user) });
+    }
+    if (!user.passwordSetupTokenHash || !user.passwordSetupTokenExpires) {
+      return res.status(400).json({
+        success: false,
+        message: "Verification session not found. Please verify your email OTP first.",
+      });
+    }
+    if (user.passwordSetupTokenExpires < new Date()) {
+      user.passwordSetupTokenHash = null;
+      user.passwordSetupTokenExpires = null;
+      await user.save();
+      return res.status(400).json({
+        success: false,
+        message: "Password setup session expired. Please request and verify a new OTP.",
+      });
+    }
+    if (!verifySetupTokenHash(setupToken, user.passwordSetupTokenHash)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid password setup verification token.",
+      });
+    }
+
+    user.password = await bcrypt.hash(String(newPassword), 12);
+    user.passwordSetupTokenHash = null;
+    user.passwordSetupTokenExpires = null;
+    user.requiresPasswordSetup = false;
+    user.isEmailVerified = true;
+    user.invitationStatus = "completed";
+    user.onboardingCompletedAt = new Date();
+
+    const approvedByAdmin = user.verificationStatus === "Verified" || user.isCompanyVerified === true;
+    if (approvedByAdmin) {
+      user.accountStatus = "Active";
+      user.isActive = true;
+    } else {
+      user.accountStatus = "Pending Approval";
+      user.isActive = false;
+    }
+    await user.save();
+
+    sendPasswordChangedEmail({
+      to: user.email,
+      name: user.name || "",
+      recipientId: user._id,
+    }).catch((err) => console.warn("RECRUITER PASSWORD SETUP EMAIL SKIPPED:", err.message));
+
+    return res.json({
+      success: true,
+      activated: approvedByAdmin,
+      accountStatus: user.accountStatus,
+      message: approvedByAdmin
+        ? "Password created and account activated! You can now sign in anytime using your email, password, and role Recruiter."
+        : "Password created! Your email is verified. The Placement Cell administrator must approve your account before you can sign in.",
+    });
+  } catch (error) {
+    console.error("RECRUITER SET PASSWORD ERROR:", error.message);
+    return res.status(500).json({ success: false, message: "Unable to set password." });
   }
 };
 
@@ -1166,6 +1586,9 @@ module.exports = {
   sendDirectLoginOTP,
   sendEmailVerificationOTP,
   verifyEmailOTP,
+  sendRecruiterSetupOTP,
+  verifyRecruiterSetupOTP,
+  setRecruiterPassword,
 
   forgotPassword,
   verifyForgotPasswordOTP,

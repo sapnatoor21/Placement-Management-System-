@@ -884,6 +884,39 @@ async function sendEmailVerificationOTP(email, otp, name = "", recipientId = nul
   });
 }
 
+async function sendRecruiterInvitationEmail({
+  to,
+  name = "",
+  companyName = "",
+  designation = "",
+  otp,
+  expiresMinutes = 15,
+  recipientId = null,
+  senderId = null,
+  senderName = "Placement Cell Admin",
+}) {
+  const tpl = templates.recruiterInvitationTemplate({
+    name,
+    email: to,
+    companyName,
+    designation,
+    otp,
+    expiresMinutes,
+  });
+  return sendEmail({
+    to,
+    ...tpl,
+    category: "verification",
+    meta: {
+      recipientId,
+      recipientName: name,
+      senderId,
+      senderRole: "admin",
+      senderName,
+    },
+  });
+}
+
 async function sendPasswordChangedEmail({ to, name = "", recipientId = null }) {
   const tpl = templates.passwordChangedTemplate({ name });
   return sendEmail({
@@ -1044,6 +1077,7 @@ module.exports = {
   sendLoginOTP,
   sendPasswordResetOTP,
   sendEmailVerificationOTP,
+  sendRecruiterInvitationEmail,
   sendPasswordChangedEmail,
   sendRegistrationWelcomeEmail,
   sendApplicationSubmittedEmail,

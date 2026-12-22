@@ -22,7 +22,13 @@ function getCloudinaryStatus() {
 
   const issues = [];
   const cloudNameHasWhitespace = Boolean(cloudName) && /\s/.test(cloudName);
+  const cloudNameHasQuotes = Boolean(cloudName) && /^["'].*["']$/.test(cloudName);
+  const cloudNameWordCount = cloudName ? cloudName.split(/\s+/).filter(Boolean).length : 0;
+  const cloudNameLength = cloudName.length;
   const cloudNameFormatValid = isValidCloudNameFormat(cloudName);
+  const cloudRelatedEnvNames = Object.keys(process.env)
+    .filter((k) => /cloudinary/i.test(k))
+    .sort();
 
   if (cloudName && !cloudNameFormatValid) {
     issues.push(
@@ -39,6 +45,13 @@ function getCloudinaryStatus() {
     configured,
     credentialsPresent,
     cloudNameFormatValid,
+    cloudNameDiagnostics: {
+      length: cloudNameLength,
+      wordCount: cloudNameWordCount,
+      hasWhitespace: cloudNameHasWhitespace,
+      hasQuotes: cloudNameHasQuotes,
+      envVarNames: cloudRelatedEnvNames,
+    },
     missing,
     issues,
     fallbackStorage: "local_disk",
@@ -87,8 +100,36 @@ function sanitizeCloudinaryError(error) {
   };
 }
 
-async function verifyCloudinaryConnection() {
+function ensureCloudinaryConfigured() {
   const status = getCloudinaryStatus();
+  if (!status.configured) {
+    return status;
+  }
+  cloudinary.config({
+    cloud_name: getTrimmedEnv("CLOUDINARY_CLOUD_NAME"),
+    api_key: getTrimmedEnv("CLOUDINARY_API_KEY"),
+    api_secret: getTrimmedEnv("CLOUDINARY_API_SECRET"),
+    secure: true,
+  });
+  return status;
+}
+
+async function verifyAssetExists(publicId, resourceType = "raw", type = "authenticated") {
+  const status = ensureCloudinaryConfigured();
+  if (!status.configured) {
+    return { exists: false, code: status.credentialsPresent ? "INVALID_CLOUD_NAME" : "MISSING_CREDENTIALS" };
+  }
+  try {
+    const resource = await cloudinary.api.resource(publicId, { resource_type: resourceType, type });
+    return { exists: Boolean(resource?.public_id), bytes: resource?.bytes || 0, format: resource?.format || "" };
+  } catch (error) {
+    const safe = sanitizeCloudinaryError(error);
+    return { exists: false, code: safe.code, httpCode: safe.httpCode };
+  }
+}
+
+async function verifyCloudinaryConnection() {
+  const status = ensureCloudinaryConfigured();
   if (!status.configured) {
     return {
       ok: false,
@@ -130,7 +171,7 @@ async function verifyCloudinaryConnection() {
   }
 }
 
-const startupStatus = getCloudinaryStatus();
+const startupStatus = ensureCloudinaryConfigured();
 if (!startupStatus.configured) {
   if (!startupStatus.credentialsPresent) {
     console.warn(
@@ -144,19 +185,15 @@ if (!startupStatus.configured) {
     );
   }
 } else {
-  cloudinary.config({
-    cloud_name: getTrimmedEnv("CLOUDINARY_CLOUD_NAME"),
-    api_key: getTrimmedEnv("CLOUDINARY_API_KEY"),
-    api_secret: getTrimmedEnv("CLOUDINARY_API_SECRET"),
-    secure: true,
-  });
   console.log("Cloudinary configured successfully.");
 }
 
 cloudinary.isCloudinaryConfigured = isCloudinaryConfigured;
 cloudinary.getCloudinaryStatus = getCloudinaryStatus;
+cloudinary.ensureCloudinaryConfigured = ensureCloudinaryConfigured;
 cloudinary.isValidCloudNameFormat = isValidCloudNameFormat;
 cloudinary.sanitizeCloudinaryError = sanitizeCloudinaryError;
 cloudinary.verifyCloudinaryConnection = verifyCloudinaryConnection;
+cloudinary.verifyAssetExists = verifyAssetExists;
 
 module.exports = cloudinary;

@@ -247,6 +247,8 @@ app.get("/api/health", (req, res) => {
       LIVEKIT_URL: Boolean(String(process.env.LIVEKIT_URL || "").trim()),
       LIVEKIT_API_KEY: Boolean(String(process.env.LIVEKIT_API_KEY || "").trim()),
       LIVEKIT_API_SECRET: Boolean(String(process.env.LIVEKIT_API_SECRET || "").trim()),
+      ADMIN_EMAIL: Boolean(String(process.env.ADMIN_EMAIL || "").trim()),
+      ADMIN_PASSWORD: Boolean(String(process.env.ADMIN_PASSWORD || "").trim()),
     },
   });
 });
@@ -644,6 +646,9 @@ async function startServer() {
             checkedAt: new Date().toISOString(),
           };
           console.log(`MongoDB connected successfully (database: ${mongoose.connection.name || "unknown"}).`);
+          require("./scripts/provisionAdmin")
+            .provisionAdminFromEnv()
+            .catch((adminErr) => console.warn("Admin env provisioning skipped:", adminErr?.message || adminErr));
           if (String(process.env.ENABLE_DEMO_SEED || "true").toLowerCase() !== "false") {
             require("./scripts/seedDemoData")
               .seedDemoData()

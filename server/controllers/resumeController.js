@@ -19,8 +19,39 @@ const {
 
 const LOCAL_UPLOAD_DIR = path.join(__dirname, "..", "uploads", "resumes");
 
+const mongoose = require("mongoose");
+
 function isCloudinaryConfigured() {
-  return cloudinary.isCloudinaryConfigured();
+  return cloudinary.ensureCloudinaryConfigured().configured;
+}
+
+function getAuthenticatedResumeUrl(publicId, ttlSeconds = 180) {
+  return cloudinary.utils.private_download_url(publicId, undefined, {
+    resource_type: "raw",
+    type: "authenticated",
+    expires_at: Math.floor(Date.now() / 1000) + ttlSeconds,
+  });
+}
+
+async function resolveCloudinaryResumeUrl(resume, ttlSeconds = 180) {
+  if (resume.fileUrl && /^https?:\/\//i.test(resume.fileUrl)) {
+    return resume.fileUrl;
+  }
+  if (resume.storageType === "cloudinary" && resume.publicId && isCloudinaryConfigured()) {
+    return getAuthenticatedResumeUrl(resume.publicId, ttlSeconds);
+  }
+  return "";
+}
+
+async function destroyCloudinaryResumeAsset(publicId) {
+  if (!publicId || !isCloudinaryConfigured()) return false;
+  for (const type of ["authenticated", "upload"]) {
+    try {
+      const r = await cloudinary.uploader.destroy(publicId, { resource_type: "raw", type });
+      if (r?.result === "ok") return true;
+    } catch {}
+  }
+  return false;
 }
 
 function getFileType(file) {
@@ -120,7 +151,12 @@ function uploadToCloudinary(file, userId) {
   return new Promise((resolve, reject) => {
     const publicId = `resume_${userId}_${Date.now()}`;
     const uploadStream = cloudinary.uploader.upload_stream(
-      { folder: "kmv-placement-cell/resumes", public_id: publicId, resource_type: "raw" },
+      {
+        folder: "kmv-placement-cell/resumes",
+        public_id: publicId,
+        resource_type: "raw",
+        type: "authenticated",
+      },
       (error, result) => (error ? reject(error) : resolve(result))
     );
     streamifier.createReadStream(file.buffer).pipe(uploadStream);
@@ -177,7 +213,7 @@ const uploadResume = async (req, res) => {
     if (isCloudinaryConfigured()) {
       const cloudRes = await uploadToCloudinary(req.file, userId);
       storageType = "cloudinary";
-      fileUrl = cloudRes.secure_url || cloudRes.url;
+      fileUrl = ""; // Private authenticated asset; served via authorized /api/resume/:id/file and /preview
       publicId = cloudRes.public_id || "";
     } else {
       const localRes = saveLocalResumeFile(req.file, userId, fileType);
@@ -250,8 +286,16 @@ const uploadResume = async (req, res) => {
       await Resume.updateMany({ user: userId, _id: { $ne: resume._id } }, { $set: { isDefault: false } });
     }
 
+    const cloudinaryUploaded = storageType === "cloudinary";
+    const storageWarning = cloudinaryUploaded
+      ? undefined
+      : "Cloudinary is not configured or has an invalid cloud name. This resume was saved to local server storage fallback — not Cloudinary.";
+
     return res.status(201).json({
       success: true,
+      storageType,
+      cloudinaryUploaded,
+      storageWarning,
       message: aiError
         ? "Resume uploaded, sections extracted, and ATS audit completed. Gemini deep AI review unavailable."
         : "Resume uploaded, parsed, and analysed with ATS Audit + Gemini AI.",
@@ -378,6 +422,9 @@ const generateUploadedReferenceResume = async (req, res) => {
 
 const downloadPreservedResumeFile = async (req, res) => {
   try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ success: false, message: "Invalid resume ID." });
+    }
     const resume = await Resume.findById(req.params.id);
     if (!resume) return res.status(404).json({ success: false, message: "Resume not found." });
     const isOwner = String(resume.user) === String(req.user._id);
@@ -407,13 +454,15 @@ const downloadPreservedResumeFile = async (req, res) => {
         message: "Original resume file is missing from server storage. Please re-upload your resume; your metadata and extracted text are preserved.",
       });
     }
-    if (resume.fileUrl && /^https?:\/\//i.test(resume.fileUrl)) {
-      const response = await fetch(resume.fileUrl);
-      if (!response.ok) return res.status(502).json({ success: false, message: "Unable to fetch file." });
+    const remoteUrl = await resolveCloudinaryResumeUrl(resume, 180);
+    if (remoteUrl) {
+      const response = await fetch(remoteUrl);
+      if (!response.ok) return res.status(502).json({ success: false, message: "Unable to fetch file from cloud storage." });
       const buffer = Buffer.from(await response.arrayBuffer());
       res.setHeader("Content-Type", contentType);
       res.setHeader("X-Content-Type-Options", "nosniff");
-      res.setHeader("Content-Disposition", `attachment; filename="${String(resume.originalName || `resume.${resume.fileType || "pdf"}`).replace(/"/g, "")}"`);
+      res.setHeader("Cache-Control", "private, max-age=60");
+      res.setHeader("Content-Disposition", `attachment; filename="${String(resume.originalName || `resume.${resume.fileType || "pdf"}`).replace(/["\r\n]/g, "")}"`);
       return res.send(buffer);
     }
     return res.status(404).json({
@@ -433,6 +482,8 @@ function attachFileAvailability(doc) {
   if (obj.storageType === "local" && obj.localFilePath) {
     const resolved = path.resolve(obj.localFilePath);
     fileAvailable = resolved.startsWith(baseDir + path.sep) && fs.existsSync(resolved);
+  } else if (obj.storageType === "cloudinary" && obj.publicId) {
+    fileAvailable = isCloudinaryConfigured();
   } else if (obj.fileUrl && /^https?:\/\//i.test(obj.fileUrl)) {
     fileAvailable = true;
   }
@@ -504,15 +555,95 @@ const updateResume = async (req, res) => {
   }
 };
 
+const replaceResumeFile = async (req, res) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ success: false, message: "Invalid resume ID." });
+    }
+    const resume = await Resume.findOne({ _id: req.params.id, user: req.user._id });
+    if (!resume) return res.status(404).json({ success: false, message: "Resume not found." });
+    if (!req.file) {
+      return res.status(400).json({ success: false, message: "Please select a PDF, DOC, or DOCX resume file (max 5 MB)." });
+    }
+    const fileType = getFileType(req.file);
+    if (!fileType) {
+      return res.status(400).json({ success: false, message: "Only PDF, DOC and DOCX files are allowed." });
+    }
+
+    const oldPublicId = resume.publicId;
+    const oldLocalPath = resume.localFilePath;
+
+    let storageType = "local";
+    let publicId = "";
+    let localFilePath = "";
+    if (isCloudinaryConfigured()) {
+      const cloudRes = await uploadToCloudinary(req.file, req.user._id);
+      storageType = "cloudinary";
+      publicId = cloudRes.public_id || "";
+    } else {
+      const localRes = saveLocalResumeFile(req.file, req.user._id, fileType);
+      storageType = "local";
+      localFilePath = localRes.fullPath;
+    }
+
+    const { text: extractedText, pageCount } = await extractTextAndMetaFromFile(req.file, fileType);
+    resume.originalName = req.file.originalname;
+    resume.fileType = fileType;
+    resume.storageType = storageType;
+    resume.publicId = publicId;
+    resume.localFilePath = localFilePath;
+    resume.fileUrl = `/api/resume/${resume._id}/file`;
+    resume.version = Number(resume.version || 1) + 1;
+    resume.pageCount = pageCount;
+    if (extractedText.trim()) {
+      resume.parsedData = { ...(resume.parsedData || {}), text: extractedText.substring(0, 15000) };
+      resume.extractedSkills = detectSkills(extractedText);
+    }
+    await resume.save();
+
+    if (oldPublicId && oldPublicId !== publicId) {
+      await destroyCloudinaryResumeAsset(oldPublicId);
+    }
+    if (oldLocalPath && oldLocalPath !== localFilePath && fs.existsSync(oldLocalPath)) {
+      try { fs.unlinkSync(oldLocalPath); } catch {}
+    }
+
+    const cloudinaryUploaded = storageType === "cloudinary";
+    return res.json({
+      success: true,
+      storageType,
+      cloudinaryUploaded,
+      storageWarning: cloudinaryUploaded
+        ? undefined
+        : "Cloudinary is not configured or has an invalid cloud name. Replaced file was saved to local server storage fallback — not Cloudinary.",
+      message: "Resume file replaced successfully.",
+      resume: attachFileAvailability(resume),
+    });
+  } catch (error) {
+    const isCloudErr = Boolean(error?.http_code || /cloud_name|api_key|signature|cloudinary/i.test(String(error?.message || "")));
+    if (isCloudErr) {
+      const safe = cloudinary.sanitizeCloudinaryError(error);
+      return res.status(safe.httpCode >= 400 && safe.httpCode < 600 ? safe.httpCode : 502).json({
+        success: false,
+        code: safe.code,
+        message: safe.message,
+      });
+    }
+    return res.status(500).json({ success: false, message: "Unable to replace resume file." });
+  }
+};
+
 const deleteResume = async (req, res) => {
   try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ success: false, message: "Invalid resume ID." });
+    }
     const resume = await Resume.findOne({ _id: req.params.id, user: req.user._id });
     if (!resume) return res.status(404).json({ success: false, message: "Resume not found." });
     const wasDefault = resume.isDefault;
-    if (resume.publicId && isCloudinaryConfigured()) {
-      try {
-        await cloudinary.uploader.destroy(resume.publicId, { resource_type: "raw" });
-      } catch {}
+    let cloudDeleted = false;
+    if (resume.publicId) {
+      cloudDeleted = await destroyCloudinaryResumeAsset(resume.publicId);
     }
     if (resume.localFilePath && fs.existsSync(resume.localFilePath)) {
       try {
@@ -527,7 +658,7 @@ const deleteResume = async (req, res) => {
         await nextResume.save();
       }
     }
-    return res.json({ success: true, message: "Resume deleted successfully." });
+    return res.json({ success: true, cloudDeleted, message: "Resume deleted successfully." });
   } catch (error) {
     return res.status(500).json({ success: false, message: "Unable to delete resume." });
   }
@@ -535,6 +666,9 @@ const deleteResume = async (req, res) => {
 
 const previewResume = async (req, res) => {
   try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ success: false, message: "Invalid resume ID." });
+    }
     const resume = await Resume.findById(req.params.id);
     if (!resume) return res.status(404).json({ success: false, message: "Resume not found." });
     const isOwner = String(resume.user) === String(req.user._id);
@@ -547,7 +681,7 @@ const previewResume = async (req, res) => {
     if (resume.fileType !== "pdf") {
       return res.status(400).json({ success: false, message: "Preview is available only for PDF files." });
     }
-    const safeName = String(resume.originalName || "resume.pdf").replace(/"/g, "");
+    const safeName = String(resume.originalName || "resume.pdf").replace(/["\r\n]/g, "");
     const baseDir = path.resolve(LOCAL_UPLOAD_DIR);
     if (resume.storageType === "local" && resume.localFilePath) {
       const resolved = path.resolve(resume.localFilePath);
@@ -555,6 +689,7 @@ const previewResume = async (req, res) => {
         res.setHeader("Content-Type", "application/pdf");
         res.setHeader("Content-Disposition", `inline; filename="${safeName}"`);
         res.setHeader("X-Content-Type-Options", "nosniff");
+        res.setHeader("Cache-Control", "private, max-age=60");
         return res.sendFile(resolved);
       }
       return res.status(404).json({
@@ -563,13 +698,15 @@ const previewResume = async (req, res) => {
         message: "Original PDF file is missing from server storage. Please re-upload your resume; your saved profile and extracted text remain intact.",
       });
     }
-    if (resume.fileUrl && /^https?:\/\//i.test(resume.fileUrl)) {
-      const response = await fetch(resume.fileUrl);
-      if (!response.ok) return res.status(502).json({ success: false, message: "Unable to fetch resume file." });
+    const remoteUrl = await resolveCloudinaryResumeUrl(resume, 120);
+    if (remoteUrl) {
+      const response = await fetch(remoteUrl);
+      if (!response.ok) return res.status(502).json({ success: false, message: "Unable to fetch resume file from cloud storage." });
       const buffer = Buffer.from(await response.arrayBuffer());
       res.setHeader("Content-Type", "application/pdf");
       res.setHeader("Content-Disposition", `inline; filename="${safeName}"`);
       res.setHeader("X-Content-Type-Options", "nosniff");
+      res.setHeader("Cache-Control", "private, max-age=60");
       return res.send(buffer);
     }
     return res.status(404).json({
@@ -661,11 +798,14 @@ const bulkDownload = async (req, res) => {
           if (resolved.startsWith(baseDir + path.sep) && fs.existsSync(resolved)) {
             archive.file(resolved, { name: `${safeName}_${resume.version}.${resume.fileType}` });
           }
-        } else if (resume.fileUrl && /^https:\/\//i.test(resume.fileUrl)) {
-          const response = await fetch(resume.fileUrl);
-          if (response.ok) {
-            const buffer = Buffer.from(await response.arrayBuffer());
-            archive.append(buffer, { name: `${safeName}_${resume.version}.${resume.fileType}` });
+        } else {
+          const remoteUrl = await resolveCloudinaryResumeUrl(resume, 120);
+          if (remoteUrl) {
+            const response = await fetch(remoteUrl);
+            if (response.ok) {
+              const buffer = Buffer.from(await response.arrayBuffer());
+              archive.append(buffer, { name: `${safeName}_${resume.version}.${resume.fileType}` });
+            }
           }
         }
       } catch {}
@@ -687,6 +827,7 @@ module.exports = {
   setDefaultResume,
   toggleVisibility,
   updateResume,
+  replaceResumeFile,
   deleteResume,
   previewResume,
   getAllResumes,

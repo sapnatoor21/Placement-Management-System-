@@ -214,6 +214,43 @@ function emailVerificationOtpTemplate({ otp, name = "" }) {
   return { subject, text, html };
 }
 
+function recruiterInvitationTemplate({ name = "", email = "", companyName = "", designation = "", otp = "", expiresMinutes = 15 }) {
+  const subject = `Placement Management System - Recruiter Account Invitation${companyName ? ` (${companyName})` : ""}`;
+  const loginLink = portalLink("/");
+  const text =
+    `Hello ${name || "Recruiter"},\n\n` +
+    `Your Recruiter account has been created by the Placement Cell Administrator${companyName ? ` for ${companyName}` : ""}.\n\n` +
+    `Your first-time email verification OTP is: ${otp}\n` +
+    `This OTP expires in ${expiresMinutes} minutes and can only be used once.\n\n` +
+    `Next steps:\n` +
+    `1. Open the Placement Management System portal${loginLink ? `: ${loginLink}` : ""}.\n` +
+    `2. Click Sign In, then select "Invited recruiter? Verify email & set password".\n` +
+    `3. Enter your email (${email}) and this 6-digit OTP to verify your account and set your own password.\n` +
+    `4. After setup (and Admin approval), sign in anytime using Email, Password, and Login As: Recruiter.\n\n` +
+    `Never share this OTP or your password with anyone.`;
+  const html = renderEmailLayout({
+    preheader: `Verify your recruiter account and set your password.`,
+    eyebrow: "Recruiter Invitation",
+    title: "Activate Your Recruiter Account",
+    greeting: `Hello ${name || "Recruiter"},`,
+    badge: { text: "Action Required: First-Time Setup", ...getStatusBadgeStyle("Shortlisted") },
+    bodyHtml:
+      `<p style="margin:0 0 12px;font-size:14px;line-height:1.6;color:#334168">The Placement Cell Administrator has created a Recruiter account for you${companyName ? ` representing <strong>${escapeHtml(companyName)}</strong>` : ""}. Use the one-time verification code below to verify your email address and create your own password:</p>` +
+      otpCodeBlock(otp) +
+      `<p style="margin:0 0 12px;font-size:13px;color:#334168">This code expires in <strong>${expiresMinutes} minutes</strong> and can only be used <strong>once</strong>.</p>` +
+      `<p style="margin:0 0 8px;font-size:13px;line-height:1.6;color:#334168"><strong>How to complete setup:</strong><br/>1. Open the portal and click <em>Sign In</em>.<br/>2. Select <em>&ldquo;Invited recruiter? Verify email &amp; set password&rdquo;</em>.<br/>3. Enter your official email, verify this OTP, and create your personal password.<br/>4. Afterward, log in anytime using your email, password, and role <strong>Recruiter</strong>.</p>`,
+    detailsRows: [
+      { label: "Official Email", value: email },
+      ...(companyName ? [{ label: "Company Name", value: companyName }] : []),
+      ...(designation ? [{ label: "Designation", value: designation }] : []),
+    ],
+    ctaLabel: "Open Placement Portal",
+    ctaUrl: loginLink,
+    footerNote: "This invitation was issued by the Placement Cell Administrator. Do not share this verification OTP with anyone.",
+  });
+  return { subject, text, html };
+}
+
 function passwordChangedTemplate({ name = "" }) {
   const subject = "Placement Management System - Password Changed";
   const text = `Hello ${name || "User"},\n\nYour Placement Management System password was changed successfully on ${new Date().toUTCString()}.\n\nIf you did not make this change, contact your administrator immediately.`;
@@ -555,6 +592,7 @@ module.exports = {
   loginOtpTemplate,
   passwordResetOtpTemplate,
   emailVerificationOtpTemplate,
+  recruiterInvitationTemplate,
   passwordChangedTemplate,
   registrationWelcomeTemplate,
   applicationSubmittedTemplate,

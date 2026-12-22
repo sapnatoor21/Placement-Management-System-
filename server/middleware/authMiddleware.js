@@ -42,13 +42,26 @@ async function authMiddleware(req, res, next) {
     }
 
     const user = await User.findById(userId).select(
-      "_id name email role isEmailVerified isActive"
+      "_id name email role isEmailVerified isActive accountStatus verificationStatus requiresPasswordSetup"
     );
 
     if (!user || user.isActive === false) {
       return res.status(401).json({
         success: false,
-        message: "Account not found.",
+        message: "Your account is inactive or no longer available. Please contact the Placement Cell.",
+      });
+    }
+
+    if (
+      ["Inactive", "Rejected", "Blocked", "Pending Verification", "Pending Approval"].includes(
+        user.accountStatus
+      ) ||
+      (user.role === "recruiter" &&
+        (user.verificationStatus === "Rejected" || user.requiresPasswordSetup === true))
+    ) {
+      return res.status(403).json({
+        success: false,
+        message: "Your account does not currently have active portal access. Please contact the Placement Cell.",
       });
     }
 

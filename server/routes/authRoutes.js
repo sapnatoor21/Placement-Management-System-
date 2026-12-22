@@ -8,6 +8,9 @@ const {
   sendDirectLoginOTP,
   sendEmailVerificationOTP,
   verifyEmailOTP,
+  sendRecruiterSetupOTP,
+  verifyRecruiterSetupOTP,
+  setRecruiterPassword,
   forgotPassword,
   verifyForgotPasswordOTP,
   resetPassword,
@@ -79,6 +82,28 @@ router.post(
 router.post(
   "/verify-email-otp",
   verifyEmailOTP
+);
+
+// =====================================================
+// RECRUITER FIRST-TIME ONBOARDING (ADMIN INVITED ONLY)
+// =====================================================
+
+router.post("/recruiter/send-setup-otp", sendRecruiterSetupOTP);
+router.post("/recruiter/verify-setup-otp", verifyRecruiterSetupOTP);
+router.post("/recruiter/set-password", setRecruiterPassword);
+
+// Explicitly block any public recruiter or admin registration endpoints
+router.post("/register-recruiter", (_req, res) =>
+  res.status(403).json({
+    success: false,
+    message: "Public recruiter registration is disabled. Recruiter accounts are created only by the Placement Cell administrator.",
+  })
+);
+router.post("/register-admin", (_req, res) =>
+  res.status(403).json({
+    success: false,
+    message: "Public admin registration is disabled.",
+  })
 );
 
 

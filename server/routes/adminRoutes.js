@@ -7,6 +7,8 @@ const {
   updateStudentByAdmin,
   getRecruiters,
   createRecruiter,
+  resendRecruiterInvite,
+  deletePendingRecruiterInvite,
   updateRecruiterByAdmin,
   updateUserStatus,
   getDrives,
@@ -142,7 +144,9 @@ router.get("/students", ...adminOnly, getStudents);
 router.patch("/students/:userId", ...adminOnly, updateStudentByAdmin);
 router.get("/recruiters", ...adminOnly, getRecruiters);
 router.post("/recruiters", ...adminOnly, createRecruiter);
+router.post("/recruiters/:userId/resend-invite", ...adminOnly, resendRecruiterInvite);
 router.patch("/recruiters/:userId", ...adminOnly, updateRecruiterByAdmin);
+router.delete("/recruiters/:userId", ...adminOnly, deletePendingRecruiterInvite);
 router.patch("/users/:userId/status", ...adminOnly, updateUserStatus);
 router.get("/drives", ...adminOnly, getDrives);
 router.post("/drives", ...adminOnly, createDrive);

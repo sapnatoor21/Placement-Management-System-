@@ -1,3 +1,4 @@
+const path = require("path");
 const multer = require("multer");
 
 const storage = multer.memoryStorage();
@@ -7,6 +8,7 @@ const allowedTypes = [
   "application/msword",
   "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
 ];
+const allowedExtensions = [".pdf", ".doc", ".docx"];
 
 const upload = multer({
   storage,
@@ -16,7 +18,11 @@ const upload = multer({
   },
 
   fileFilter: (req, file, cb) => {
-    if (allowedTypes.includes(file.mimetype)) {
+    const ext = path.extname(String(file.originalname || "")).toLowerCase();
+    const mime = String(file.mimetype || "").toLowerCase();
+    const validExt = allowedExtensions.includes(ext);
+    const validMime = allowedTypes.includes(mime);
+    if (validExt && validMime) {
       cb(null, true);
     } else {
       cb(

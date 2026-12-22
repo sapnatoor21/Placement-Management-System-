@@ -117,10 +117,10 @@ function uploadWithProgress(endpoint, formData, onProgress) {
 export const api = {
   // Authentication
   auth: {
-    async login(email, password) {
+    async login(email, password, role) {
       const result = await request('/auth/login', {
         method: 'POST',
-        body: JSON.stringify({ email, password }),
+        body: JSON.stringify({ email, password, ...(role ? { role } : {}) }),
       });
 
       return {
@@ -130,12 +130,33 @@ export const api = {
       };
     },
 
-    async sendLoginOTP(email) {
-      return request('/auth/send-login-otp', { method: 'POST', body: JSON.stringify({ email }) });
+    async sendRecruiterSetupOTP(email) {
+      return request('/auth/recruiter/send-setup-otp', {
+        method: 'POST',
+        body: JSON.stringify({ email }),
+      });
     },
 
-    async verifyLoginOTP(email, otp) {
-      const result = await request('/auth/verify-login-otp', { method: 'POST', body: JSON.stringify({ email, otp }) });
+    async verifyRecruiterSetupOTP(email, otp) {
+      return request('/auth/recruiter/verify-setup-otp', {
+        method: 'POST',
+        body: JSON.stringify({ email, otp }),
+      });
+    },
+
+    async setRecruiterPassword({ email, setupToken, newPassword, confirmPassword }) {
+      return request('/auth/recruiter/set-password', {
+        method: 'POST',
+        body: JSON.stringify({ email, setupToken, newPassword, confirmPassword }),
+      });
+    },
+
+    async sendLoginOTP(email, role) {
+      return request('/auth/send-login-otp', { method: 'POST', body: JSON.stringify({ email, role }) });
+    },
+
+    async verifyLoginOTP(email, otp, role) {
+      const result = await request('/auth/verify-login-otp', { method: 'POST', body: JSON.stringify({ email, otp, role }) });
       return { ...result, user: result.user || result.data?.user, token: result.token || result.data?.token };
     },
 
@@ -649,11 +670,50 @@ export const api = {
     },
     async getAllRecruiters() {
       const users = await this.getRecruiters();
-      return users.map(u => ({ user: { id: u._id || u.id, name: u.name, email: u.email, phone: u.phone, isActive: u.isActive !== false, isDemoData: Boolean(u.isDemoData), isCompanyVerified: Boolean(u.isCompanyVerified), verificationStatus: u.verificationStatus || 'Pending' }, profile: { companyName: u.companyName || '', companyLogo: u.companyLogo || '', industry: u.industry || '', website: u.website || '', location: u.location || '', address: u.address || '', city: u.city || '', state: u.state || '', companySize: u.companySize || '', linkedinProfile: u.linkedinProfile || '', contactPerson: u.contactPerson || '', designation: u.designation || '', aboutCompany: u.aboutCompany || '' } }));
+      return users.map(u => ({
+        user: {
+          id: u._id || u.id,
+          name: u.name,
+          email: u.email,
+          phone: u.phone,
+          isActive: u.isActive !== false,
+          isEmailVerified: Boolean(u.isEmailVerified),
+          isDemoData: Boolean(u.isDemoData),
+          isCompanyVerified: Boolean(u.isCompanyVerified),
+          verificationStatus: u.verificationStatus || 'Pending',
+          accountStatus: u.accountStatus || (u.isActive === false ? 'Inactive' : 'Active'),
+          requiresPasswordSetup: Boolean(u.requiresPasswordSetup),
+          invitationStatus: u.invitationStatus || 'none',
+          invitedAt: u.invitedAt || u.createdAt || null,
+          invitationSentAt: u.invitationSentAt || null,
+          onboardingCompletedAt: u.onboardingCompletedAt || null,
+          lastLoginAt: u.lastLoginAt || null,
+        },
+        profile: {
+          companyName: u.companyName || '',
+          companyLogo: u.companyLogo || '',
+          industry: u.industry || '',
+          website: u.website || '',
+          location: u.location || '',
+          address: u.address || '',
+          city: u.city || '',
+          state: u.state || '',
+          companySize: u.companySize || '',
+          linkedinProfile: u.linkedinProfile || '',
+          contactPerson: u.contactPerson || '',
+          designation: u.designation || '',
+          aboutCompany: u.aboutCompany || '',
+        },
+      }));
     },
     async createRecruiter(data) {
-      const result = await request('/admin/recruiters', { method: 'POST', body: JSON.stringify(data) });
-      return result.recruiter || result;
+      return request('/admin/recruiters', { method: 'POST', body: JSON.stringify(data) });
+    },
+    async resendRecruiterInvite(userId) {
+      return request(`/admin/recruiters/${encodeURIComponent(userId)}/resend-invite`, {
+        method: 'POST',
+        body: JSON.stringify({}),
+      });
     },
     async getEmailStatus() {
       return request('/admin/email-status');

@@ -107,21 +107,21 @@ export function AuthProvider({ children }) {
   }
 
   // Login and navigate according to user role
-  async function login(email, password) {
-    const result = await api.auth.login(email, password);
+  async function login(email, password, selectedRole) {
+    const result = await api.auth.login(email, password, selectedRole);
 
     const loggedInUser = saveSession(result);
     setAuthModal(null);
 
     showToast('Login Successful!', 'success');
 
-    const role = loggedInUser.role?.toLowerCase();
+    const resolvedRole = loggedInUser.role?.toLowerCase();
 
-    if (role === 'student') {
+    if (resolvedRole === 'student') {
       navigate('student/dashboard');
-    } else if (role === 'recruiter') {
+    } else if (resolvedRole === 'recruiter') {
       navigate('recruiter/dashboard');
-    } else if (role === 'admin') {
+    } else if (resolvedRole === 'admin') {
       navigate('admin/dashboard');
     } else {
       showToast(
@@ -134,15 +134,15 @@ export function AuthProvider({ children }) {
   }
 
   // Passwordless email OTP login.
-  async function loginWithOTP(email, otp) {
-    const result = await api.auth.verifyLoginOTP(email, otp);
+  async function loginWithOTP(email, otp, selectedRole) {
+    const result = await api.auth.verifyLoginOTP(email, otp, selectedRole);
     const loggedInUser = saveSession(result);
     setAuthModal(null);
     showToast('Login successful!', 'success');
-    const role = loggedInUser.role?.toLowerCase();
-    if (role === 'student') navigate('student/dashboard');
-    else if (role === 'recruiter') navigate('recruiter/dashboard');
-    else if (role === 'admin') navigate('admin/dashboard');
+    const resolvedRole = loggedInUser.role?.toLowerCase();
+    if (resolvedRole === 'student') navigate('student/dashboard');
+    else if (resolvedRole === 'recruiter') navigate('recruiter/dashboard');
+    else if (resolvedRole === 'admin') navigate('admin/dashboard');
     return loggedInUser;
   }
 

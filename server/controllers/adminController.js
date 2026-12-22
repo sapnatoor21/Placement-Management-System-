@@ -1,3 +1,4 @@
+const crypto = require("crypto");
 const mongoose = require("mongoose");
 const bcrypt = require("bcryptjs");
 const User = require("../models/User");
@@ -5,7 +6,19 @@ const StudentProfile = require("../models/StudentProfile");
 const PlacementDrive = require("../models/PlacementDrive");
 const Application = require("../models/Application");
 const Notification = require("../models/Notification");
-const { sendApplicationStatusEmail, sendPlacementDriveEmail } = require("../utils/emailService");
+const {
+  sendApplicationStatusEmail,
+  sendPlacementDriveEmail,
+  sendRecruiterInvitationEmail,
+} = require("../utils/emailService");
+const {
+  generateSecureOtp,
+  hashOtp,
+  checkResendCooldown,
+  isValidEmail,
+} = require("../utils/otpHelper");
+
+const INVITE_OTP_EXPIRY_MS = 15 * 60 * 1000;
 
 const getAdminDashboard = async (req, res) => {
   try {
@@ -97,10 +110,13 @@ const getStudents = async (req, res) => {
   }
 };
 
+const RECRUITER_PUBLIC_FIELDS =
+  "name email phone role isActive isEmailVerified createdAt updatedAt companyName companyLogo industry website location address city state companySize linkedinProfile contactPerson designation aboutCompany isCompanyVerified verificationStatus accountStatus requiresPasswordSetup invitationStatus invitedAt invitationSentAt onboardingCompletedAt lastLoginAt isDemoData";
+
 const getRecruiters = async (req, res) => {
   try {
     const recruiters = await User.find({ role: "recruiter" })
-      .select("name email phone role isActive isEmailVerified createdAt companyName companyLogo industry website location address city state companySize linkedinProfile contactPerson designation aboutCompany isCompanyVerified verificationStatus isDemoData")
+      .select(RECRUITER_PUBLIC_FIELDS)
       .sort({ createdAt: -1 });
 
     return res.json({ success: true, recruiters });
@@ -116,63 +132,197 @@ const createRecruiter = async (req, res) => {
       name,
       email,
       phone = "",
-      password,
       companyName = "",
       industry = "",
       location = "",
+      address = "",
+      city = "",
+      state = "",
+      companySize = "",
+      linkedinProfile = "",
       contactPerson = "",
       designation = "",
       website = "",
       aboutCompany = "",
-    } = req.body;
-    if (!name || !email || !password) {
-      return res.status(400).json({ success: false, message: "Name, email and password are required." });
-    }
-    if (password.length < 6) {
-      return res.status(400).json({ success: false, message: "Password must be at least 6 characters." });
+      approveOnCreate = true,
+    } = req.body || {};
+
+    if (!String(name || "").trim() || !String(companyName || "").trim() || !String(designation || "").trim() || !String(email || "").trim() || !String(phone || "").trim()) {
+      return res.status(400).json({
+        success: false,
+        message: "Recruiter name, company name, designation, official email, and mobile number are required.",
+      });
     }
 
-    const normalizedEmail = email.toLowerCase().trim();
+    const normalizedEmail = String(email).toLowerCase().trim();
+    if (!isValidEmail(normalizedEmail)) {
+      return res.status(400).json({ success: false, message: "Enter a valid official email address." });
+    }
+
     const exists = await User.findOne({ email: normalizedEmail });
     if (exists) {
       return res.status(409).json({ success: false, message: "An account with this email already exists." });
     }
 
+    const otp = generateSecureOtp();
+    const randomUnusablePassword = crypto.randomBytes(32).toString("hex");
+    const preApproved = approveOnCreate !== false;
+
     const recruiter = await User.create({
-      name: name.trim(),
+      name: String(name).trim(),
       email: normalizedEmail,
       phone: String(phone).trim(),
-      password: await bcrypt.hash(password, 10),
+      password: await bcrypt.hash(randomUnusablePassword, 12),
       role: "recruiter",
-      isActive: true,
-      isEmailVerified: true,
+      isActive: false,
+      isEmailVerified: false,
+      requiresPasswordSetup: true,
+      isCompanyVerified: preApproved,
+      verificationStatus: preApproved ? "Verified" : "Pending",
+      accountStatus: "Pending Verification",
+      invitedBy: req.user._id,
+      invitedAt: new Date(),
+      invitationStatus: "none",
+      emailVerificationOTP: hashOtp(normalizedEmail, otp, "verify"),
+      emailVerificationOTPExpires: new Date(Date.now() + INVITE_OTP_EXPIRY_MS),
+      emailVerificationOTPAttempts: 0,
+      emailVerificationOTPLastSentAt: new Date(),
       companyName: String(companyName).trim(),
       industry: String(industry).trim(),
       location: String(location).trim(),
+      address: String(address).trim(),
+      city: String(city).trim(),
+      state: String(state).trim(),
+      companySize: String(companySize).trim(),
+      linkedinProfile: String(linkedinProfile).trim(),
       contactPerson: String(contactPerson || name).trim(),
       designation: String(designation).trim(),
       website: String(website).trim(),
       aboutCompany: String(aboutCompany).trim(),
     });
 
+    let emailSent = false;
+    let emailError = "";
+    let isDomainRestriction = false;
+    try {
+      await sendRecruiterInvitationEmail({
+        to: normalizedEmail,
+        name: recruiter.name,
+        companyName: recruiter.companyName,
+        designation: recruiter.designation,
+        otp,
+        expiresMinutes: INVITE_OTP_EXPIRY_MS / 60000,
+        recipientId: recruiter._id,
+        senderId: req.user._id,
+        senderName: req.user.name || "Placement Cell Admin",
+      });
+      emailSent = true;
+      recruiter.invitationStatus = "sent";
+      recruiter.invitationSentAt = new Date();
+      await recruiter.save();
+    } catch (mailError) {
+      emailError = mailError.message || "Unable to send invitation email.";
+      isDomainRestriction = Boolean(mailError.isDomainRestriction);
+      recruiter.invitationStatus = "failed";
+      recruiter.emailVerificationOTPLastSentAt = null;
+      await recruiter.save();
+    }
+
+    const safeRecruiter = await User.findById(recruiter._id).select(RECRUITER_PUBLIC_FIELDS).lean();
     return res.status(201).json({
       success: true,
-      message: "Recruiter created successfully.",
-      recruiter: {
-        id: recruiter._id,
-        name: recruiter.name,
-        email: recruiter.email,
-        phone: recruiter.phone,
-        role: recruiter.role,
-        isActive: recruiter.isActive,
-        companyName: recruiter.companyName,
-        industry: recruiter.industry,
-        location: recruiter.location,
-      },
+      emailSent,
+      isDomainRestriction,
+      emailError: emailError || undefined,
+      message: emailSent
+        ? "Recruiter account created and invitation email with verification OTP sent."
+        : `Recruiter account saved in MongoDB, but the invitation email could not be sent: ${emailError}`,
+      recruiter: { ...safeRecruiter, id: String(recruiter._id) },
     });
   } catch (error) {
-    console.error("CREATE RECRUITER ERROR:", error);
-    return res.status(500).json({ success: false, message: "Unable to create recruiter." });
+    console.error("CREATE RECRUITER ERROR:", error.message);
+    return res.status(500).json({
+      success: false,
+      message: error.code === 11000 ? "An account with this email already exists." : "Unable to create recruiter.",
+    });
+  }
+};
+
+const resendRecruiterInvite = async (req, res) => {
+  try {
+    const { userId } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(userId)) {
+      return res.status(400).json({ success: false, message: "Invalid recruiter ID." });
+    }
+    const recruiter = await User.findOne({ _id: userId, role: "recruiter" }).select(
+      "+emailVerificationOTPLastSentAt"
+    );
+    if (!recruiter) {
+      return res.status(404).json({ success: false, message: "Recruiter account not found." });
+    }
+    if (["Rejected", "Blocked"].includes(recruiter.accountStatus) || recruiter.verificationStatus === "Rejected") {
+      return res.status(400).json({
+        success: false,
+        message: "Cannot send invitation to a rejected or blocked recruiter account.",
+      });
+    }
+    if (!recruiter.requiresPasswordSetup && recruiter.isEmailVerified) {
+      return res.status(400).json({
+        success: false,
+        message: "This recruiter has already completed email verification and password setup.",
+      });
+    }
+
+    const cooldown = checkResendCooldown(recruiter.emailVerificationOTPLastSentAt);
+    if (!cooldown.allowed) {
+      return res.status(429).json({
+        success: false,
+        retryAfterSeconds: cooldown.retryAfterSeconds,
+        message: `Please wait ${cooldown.retryAfterSeconds}s before resending the invitation.`,
+      });
+    }
+
+    const otp = generateSecureOtp();
+    recruiter.emailVerificationOTP = hashOtp(recruiter.email, otp, "verify");
+    recruiter.emailVerificationOTPExpires = new Date(Date.now() + INVITE_OTP_EXPIRY_MS);
+    recruiter.emailVerificationOTPAttempts = 0;
+    recruiter.emailVerificationOTPLastSentAt = new Date();
+    await recruiter.save();
+
+    try {
+      await sendRecruiterInvitationEmail({
+        to: recruiter.email,
+        name: recruiter.name,
+        companyName: recruiter.companyName,
+        designation: recruiter.designation,
+        otp,
+        expiresMinutes: INVITE_OTP_EXPIRY_MS / 60000,
+        recipientId: recruiter._id,
+        senderId: req.user._id,
+        senderName: req.user.name || "Placement Cell Admin",
+      });
+      recruiter.invitationStatus = "sent";
+      recruiter.invitationSentAt = new Date();
+      await recruiter.save();
+      return res.json({
+        success: true,
+        emailSent: true,
+        message: `Invitation email with fresh verification OTP sent to ${recruiter.email}.`,
+      });
+    } catch (mailError) {
+      recruiter.invitationStatus = "failed";
+      recruiter.emailVerificationOTPLastSentAt = null;
+      await recruiter.save();
+      return res.status(mailError.statusCode || mailError.status || 502).json({
+        success: false,
+        emailSent: false,
+        isDomainRestriction: Boolean(mailError.isDomainRestriction),
+        message: mailError.message || "Unable to send invitation email.",
+      });
+    }
+  } catch (error) {
+    console.error("RESEND RECRUITER INVITE ERROR:", error.message);
+    return res.status(500).json({ success: false, message: "Unable to resend recruiter invitation." });
   }
 };
 
@@ -190,12 +340,35 @@ const updateUserStatus = async (req, res) => {
     }
 
     user.isActive = !user.isActive;
+    if (user.isActive) {
+      if (user.role === "recruiter" && user.requiresPasswordSetup) {
+        user.accountStatus = "Pending Verification";
+        user.isActive = false;
+        await user.save();
+        return res.status(400).json({
+          success: false,
+          message: "Recruiter must complete first-time OTP verification and password setup before activation.",
+        });
+      }
+      user.accountStatus = "Active";
+      if (user.role === "recruiter" && user.verificationStatus !== "Verified") {
+        user.verificationStatus = "Verified";
+        user.isCompanyVerified = true;
+      }
+    } else {
+      user.accountStatus = "Inactive";
+    }
     await user.save();
 
     return res.json({
       success: true,
       message: `User ${user.isActive ? "activated" : "deactivated"} successfully.`,
-      user: { id: user._id, isActive: user.isActive },
+      user: {
+        id: user._id,
+        isActive: user.isActive,
+        accountStatus: user.accountStatus,
+        verificationStatus: user.verificationStatus,
+      },
     });
   } catch (error) {
     console.error("UPDATE USER STATUS ERROR:", error);
@@ -454,17 +627,48 @@ const updateRecruiterByAdmin = async (req, res) => {
     for (const field of allowed) {
       if (req.body?.[field] !== undefined) user[field] = String(req.body[field]).trim();
     }
+
+    if (req.body?.accountStatus && ["Pending Verification", "Pending Approval", "Active", "Inactive", "Rejected", "Blocked"].includes(req.body.accountStatus)) {
+      const nextStatus = req.body.accountStatus;
+      user.accountStatus = nextStatus;
+      if (["Inactive", "Rejected", "Blocked", "Pending Verification", "Pending Approval"].includes(nextStatus)) {
+        user.isActive = false;
+      } else if (nextStatus === "Active" && !user.requiresPasswordSetup && user.isEmailVerified) {
+        user.isActive = true;
+      }
+      if (nextStatus === "Rejected") {
+        user.verificationStatus = "Rejected";
+        user.isCompanyVerified = false;
+      } else if (nextStatus === "Blocked") {
+        user.isCompanyVerified = false;
+      } else if (nextStatus === "Active") {
+        user.verificationStatus = "Verified";
+        user.isCompanyVerified = true;
+      }
+    }
+
     if (req.body?.verificationStatus && ["Pending", "Verified", "Rejected"].includes(req.body.verificationStatus)) {
       user.verificationStatus = req.body.verificationStatus;
       user.isCompanyVerified = req.body.verificationStatus === "Verified";
+      if (req.body.verificationStatus === "Rejected") {
+        user.accountStatus = "Rejected";
+        user.isActive = false;
+      } else if (req.body.verificationStatus === "Verified" && !req.body?.accountStatus) {
+        if (!user.requiresPasswordSetup && user.isEmailVerified && user.accountStatus !== "Blocked" && user.accountStatus !== "Inactive") {
+          user.accountStatus = "Active";
+          user.isActive = true;
+        }
+      }
     } else if (typeof req.body?.isCompanyVerified === "boolean") {
       user.isCompanyVerified = req.body.isCompanyVerified;
       user.verificationStatus = req.body.isCompanyVerified ? "Verified" : "Pending";
     }
+
     await user.save();
-    return res.json({ success: true, message: "Recruiter account updated.", recruiter: user });
+    const safeRecruiter = await User.findById(user._id).select(RECRUITER_PUBLIC_FIELDS).lean();
+    return res.json({ success: true, message: "Recruiter account updated.", recruiter: safeRecruiter });
   } catch (error) {
-    return res.status(500).json({ success: false, message: error.message || "Unable to update recruiter." });
+    return res.status(500).json({ success: false, message: "Unable to update recruiter." });
   }
 };
 
@@ -571,12 +775,38 @@ const getPlacementRecords = async (_req, res) => {
   }
 };
 
+const deletePendingRecruiterInvite = async (req, res) => {
+  try {
+    const { userId } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(userId)) {
+      return res.status(400).json({ success: false, message: "Invalid recruiter ID." });
+    }
+    const recruiter = await User.findOne({ _id: userId, role: "recruiter" });
+    if (!recruiter) {
+      return res.status(404).json({ success: false, message: "Recruiter account not found." });
+    }
+    if (!recruiter.requiresPasswordSetup || recruiter.onboardingCompletedAt) {
+      return res.status(409).json({
+        success: false,
+        message: "Only pending recruiter invitations that have never completed setup can be deleted. Deactivate active accounts instead.",
+      });
+    }
+    await User.deleteOne({ _id: recruiter._id });
+    return res.json({ success: true, message: "Pending recruiter invitation removed." });
+  } catch (error) {
+    console.error("DELETE PENDING RECRUITER INVITE ERROR:", error.message);
+    return res.status(500).json({ success: false, message: "Unable to remove pending invitation." });
+  }
+};
+
 module.exports = {
   getAdminDashboard,
   getStudents,
   updateStudentByAdmin,
   getRecruiters,
   createRecruiter,
+  resendRecruiterInvite,
+  deletePendingRecruiterInvite,
   updateRecruiterByAdmin,
   updateUserStatus,
   getDrives,
