@@ -154,11 +154,6 @@ export const PdfViewerModal = ({
     } catch {}
   };
 
-  const handleOpenNewTab = () => {
-    if (blobUrl) {
-      window.open(blobUrl, '_blank', 'noopener,noreferrer');
-    }
-  };
 
   return (
     <div
@@ -215,13 +210,14 @@ export const PdfViewerModal = ({
             )}
 
             {blobUrl && (
-              <button
-                type="button"
-                onClick={handleOpenNewTab}
+              <a
+                href={blobUrl}
+                target="_blank"
+                rel="noopener noreferrer"
                 className="inline-flex items-center gap-1 rounded-lg border border-[#DCE3F5] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#20245B] hover:bg-[#EEF0FF] whitespace-nowrap shrink-0"
               >
                 <ExternalLink size={13} /> Open
-              </button>
+              </a>
             )}
             <button
               type="button"

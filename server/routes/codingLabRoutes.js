@@ -1120,4 +1120,96 @@ router.get("/assessments/:id/results", async (req, res) => {
   }
 });
 
+// ==================== STUDENT SAVED CODE SNIPPETS (STRICT OWNER ISOLATION) ====================
+router.get("/snippets", async (req, res) => {
+  try {
+    const uid = getEffectiveUserId(req);
+    const snippets = await findAll("codingSnippets", { studentId: uid }, { sort: { updatedAt: -1 }, limit: 100 });
+    return res.json({ success: true, snippets });
+  } catch (err) {
+    return res.status(500).json({ success: false, message: err.message || "Unable to load saved snippets." });
+  }
+});
+
+router.post("/snippets", async (req, res) => {
+  try {
+    const uid = getEffectiveUserId(req);
+    const body = req.body || {};
+    const title = String(body.title || "").trim().slice(0, 140);
+    const language = String(body.language || "python").trim().toLowerCase();
+    const sourceCode = String(body.sourceCode || "");
+    if (!title) return res.status(400).json({ success: false, message: "Snippet title is required." });
+    if (!sourceCode.trim()) return res.status(400).json({ success: false, message: "Source code is required." });
+    if (sourceCode.length > 50000) return res.status(400).json({ success: false, message: "Source code exceeds 50,000 characters." });
+    const resolved = resolveExecutionLanguage(language);
+    if (!resolved.valid) return res.status(400).json({ success: false, message: "Unsupported language." });
+
+    const snippet = await createDoc("codingSnippets", {
+      studentId: uid,
+      title,
+      language,
+      sourceCode,
+      stdin: String(body.stdin || "").slice(0, 10000),
+      lastStatus: String(body.lastStatus || "").slice(0, 80),
+      lastOutput: String(body.lastOutput || "").slice(0, 10000),
+      lastError: String(body.lastError || "").slice(0, 10000),
+      lastRunAt: body.lastRunAt ? new Date(body.lastRunAt).toISOString() : null,
+    });
+    return res.status(201).json({ success: true, snippet });
+  } catch (err) {
+    return res.status(400).json({ success: false, message: err.message || "Unable to save code snippet." });
+  }
+});
+
+router.patch("/snippets/:id", async (req, res) => {
+  try {
+    const uid = getEffectiveUserId(req);
+    const existing = await findById("codingSnippets", req.params.id);
+    if (!existing) return res.status(404).json({ success: false, message: "Snippet not found." });
+    if (String(existing.studentId) !== uid) {
+      return res.status(403).json({ success: false, message: "Access denied. You can only modify your own snippets." });
+    }
+    const body = req.body || {};
+    const patch = {};
+    if (body.title !== undefined) patch.title = String(body.title).trim().slice(0, 140) || existing.title;
+    if (body.language !== undefined) {
+      const lang = String(body.language).trim().toLowerCase();
+      if (!resolveExecutionLanguage(lang).valid) {
+        return res.status(400).json({ success: false, message: "Unsupported language." });
+      }
+      patch.language = lang;
+    }
+    if (body.sourceCode !== undefined) {
+      const src = String(body.sourceCode);
+      if (src.length > 50000) return res.status(400).json({ success: false, message: "Source code exceeds 50,000 characters." });
+      patch.sourceCode = src;
+    }
+    if (body.stdin !== undefined) patch.stdin = String(body.stdin).slice(0, 10000);
+    if (body.lastStatus !== undefined) patch.lastStatus = String(body.lastStatus).slice(0, 80);
+    if (body.lastOutput !== undefined) patch.lastOutput = String(body.lastOutput).slice(0, 10000);
+    if (body.lastError !== undefined) patch.lastError = String(body.lastError).slice(0, 10000);
+    if (body.lastRunAt !== undefined) patch.lastRunAt = body.lastRunAt ? new Date(body.lastRunAt).toISOString() : null;
+
+    const updated = await updateById("codingSnippets", existing._id, patch);
+    return res.json({ success: true, snippet: updated });
+  } catch (err) {
+    return res.status(400).json({ success: false, message: err.message || "Unable to update snippet." });
+  }
+});
+
+router.delete("/snippets/:id", async (req, res) => {
+  try {
+    const uid = getEffectiveUserId(req);
+    const existing = await findById("codingSnippets", req.params.id);
+    if (!existing) return res.status(404).json({ success: false, message: "Snippet not found." });
+    if (String(existing.studentId) !== uid) {
+      return res.status(403).json({ success: false, message: "Access denied. You can only delete your own snippets." });
+    }
+    await deleteById("codingSnippets", existing._id);
+    return res.json({ success: true });
+  } catch (err) {
+    return res.status(500).json({ success: false, message: err.message || "Unable to delete snippet." });
+  }
+});
+
 module.exports = router;

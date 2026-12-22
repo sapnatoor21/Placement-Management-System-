@@ -442,7 +442,7 @@ function AppContent() {
       content = <AdminAnalyticsPage />;
     } else if (tab === 'integrations') {
       title = 'Integration & AI Provider Health';
-      subtitle = 'Real-time status for Gemini, OpenRouter, Groq, OpenAI, MongoDB, Cloudinary, OnlineCompiler.io, Judge0, and LiveKit';
+      subtitle = 'Real-time status for Gemini, OpenRouter, Groq, OpenAI, MongoDB, Cloudinary, OnlineCompiler.io, LiveKit, and Email';
       content = <IntegrationHealthPage />;
     } else if (tab === 'settings' || tab === 'profile') {
       title = 'Admin Account & Portal Settings';

@@ -656,7 +656,7 @@ async function generateStructuredJson(systemInstruction, userPrompt, responseSch
   throw combinedErr;
 }
 
-async function probeProvider(providerId) {
+async function probeProvider(providerId, { confirmedPaid = false } = {}) {
   const id = normalizeProviderId(providerId);
   if (!id) {
     const err = new Error(`Unsupported AI provider: ${providerId}`);
@@ -665,11 +665,31 @@ async function probeProvider(providerId) {
     throw err;
   }
   const info = inspectProvider(id);
+  const checkedAt = new Date().toISOString();
+  const isPaid = id === "openai";
   if (!info.configured) {
     return {
       ...info,
+      provider: id,
+      isPaid,
+      status: "not_configured",
+      httpStatus: null,
+      checkedAt,
       probeOk: false,
       message: info.reason,
+    };
+  }
+  if (isPaid && !confirmedPaid) {
+    return {
+      ...info,
+      provider: id,
+      isPaid: true,
+      status: "confirmation_required",
+      httpStatus: null,
+      checkedAt,
+      probeOk: false,
+      requiresConfirmation: true,
+      message: "OpenAI is a billed API. Confirm explicitly as Admin before sending a live test request.",
     };
   }
   const cfg = getProviderConfig(id);
@@ -688,15 +708,28 @@ async function probeProvider(providerId) {
       },
       15000
     );
+    const probeOk = Boolean(result.parsed?.ok !== false);
     return {
       ...inspectProvider(id),
-      probeOk: Boolean(result.parsed?.ok !== false),
+      provider: id,
+      isPaid,
+      status: probeOk ? "passed" : "failed",
+      httpStatus: 200,
+      modelUsed: result.model || cfg.model,
+      checkedAt: new Date().toISOString(),
+      probeOk,
       probeLatencyMs: result.latencyMs,
-      message: `${cfg.label} (${cfg.model}) responded with valid JSON in ${result.latencyMs}ms.`,
+      message: `${cfg.label} (${result.model || cfg.model}) responded with valid JSON in ${result.latencyMs}ms.`,
     };
   } catch (err) {
+    const statusCode = Number(err?.status || err?.statusCode || 0) || null;
     return {
       ...inspectProvider(id),
+      provider: id,
+      isPaid,
+      status: "failed",
+      httpStatus: statusCode,
+      checkedAt: new Date().toISOString(),
       probeOk: false,
       message: sanitizeErrorMessage(err?.message),
     };

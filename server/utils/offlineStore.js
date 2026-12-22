@@ -118,12 +118,12 @@ const defaultAdminUser = {
 const defaultSiteSettings = {
   key: "public",
   institutionName: "Kanya Maha Vidyalaya (Autonomous)",
-  address: "Vidyalaya Marg, Jalandhar - 144004, Punjab, India",
+  address: "Vidyalaya Marg, Near Pathankot Chowk, Tanda Road, Jalandhar, Punjab 144004, India",
   phonePrimary: "+91 181 2296605",
   phoneSecondary: "+91 181 2296606",
   email: "placement@kmv.ac.in",
-  latitude: 31.325986,
-  longitude: 75.576262,
+  latitude: 31.350694,
+  longitude: 75.591216,
   officialWebsite: "https://www.kmvjalandhar.ac.in/",
   placementGallery: "https://www.kmvjalandhar.ac.in/photo_galleries/placement-cell/",
 };

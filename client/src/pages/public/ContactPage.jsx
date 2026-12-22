@@ -1,7 +1,9 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Mail, Phone, MapPin, Clock, Send, CheckCircle2, Loader2 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { api } from '../../services/api';
+import { CampusMap } from '../../components/common/CampusMap';
+import { KMV_VERIFIED_LOCATION } from '../../utils/kmvLocation';
 
 const initialForm = {
   name: '',
@@ -16,6 +18,37 @@ export const ContactPage = () => {
   const [formData, setFormData] = useState(initialForm);
   const [submitted, setSubmitted] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [settings, setSettings] = useState({
+    institutionName: KMV_VERIFIED_LOCATION.institutionName,
+    address: KMV_VERIFIED_LOCATION.address,
+    phonePrimary: '+91 181 2296605',
+    phoneSecondary: '+91 181 2296606',
+    email: 'placement@kmv.ac.in',
+    latitude: KMV_VERIFIED_LOCATION.latitude,
+    longitude: KMV_VERIFIED_LOCATION.longitude,
+  });
+  const [recruiterLocations, setRecruiterLocations] = useState([]);
+
+  useEffect(() => {
+    let active = true;
+    api.public
+      .getSiteSettings()
+      .then((val) => {
+        if (active && val) setSettings((curr) => ({ ...curr, ...val }));
+      })
+      .catch(() => {});
+    fetch('/api/public/locations')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (active && Array.isArray(data?.locations)) {
+          setRecruiterLocations(data.locations);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const handleSubmit = async (event) => {
     event.preventDefault();
@@ -46,9 +79,9 @@ export const ContactPage = () => {
         <section className="space-y-5 rounded-2xl border border-[#DCE3F5] bg-white p-5 shadow-sm sm:p-7 lg:col-span-5">
           <div><h2 className="text-lg font-bold text-[#20245B]">Placement Cell Office</h2><p className="mt-1 text-sm text-[#66739A]">Office of the Dean, Training & Placement Services</p></div>
           <div className="space-y-3 text-sm">
-            <ContactInfo icon={MapPin} title="Campus Address">Kanya Maha Vidyalaya (Autonomous), Vidyalaya Marg, Tanda Road, Jalandhar, Punjab, India.</ContactInfo>
-            <ContactInfo icon={Phone} title="Telephone Enquiries">+91 181 2296605 / 2296606</ContactInfo>
-            <ContactInfo icon={Mail} title="Official Email"><a className="hover:underline" href="mailto:placement@kmv.ac.in">placement@kmv.ac.in</a></ContactInfo>
+            <ContactInfo icon={MapPin} title="Campus Address">{settings.address || KMV_VERIFIED_LOCATION.address}</ContactInfo>
+            <ContactInfo icon={Phone} title="Telephone Enquiries">{settings.phonePrimary || '+91 181 2296605'}{settings.phoneSecondary ? ` / ${settings.phoneSecondary}` : ''}</ContactInfo>
+            <ContactInfo icon={Mail} title="Official Email"><a className="hover:underline" href={`mailto:${settings.email || 'placement@kmv.ac.in'}`}>{settings.email || 'placement@kmv.ac.in'}</a></ContactInfo>
             <ContactInfo icon={Clock} title="Working Hours">Monday to Saturday: 9:00 AM – 4:30 PM IST</ContactInfo>
           </div>
         </section>
@@ -78,6 +111,28 @@ export const ContactPage = () => {
           )}
         </section>
       </div>
+
+      <section className="rounded-2xl border border-[#DCE3F5] bg-white p-5 shadow-sm sm:p-7">
+        <div className="mb-4 flex flex-wrap items-end justify-between gap-2">
+          <div>
+            <span className="text-xs font-bold uppercase tracking-wider text-[#3154B8]">Campus &amp; Drive Locations</span>
+            <h2 className="mt-1 text-xl font-bold text-[#20245B]">Interactive Campus Map</h2>
+            <p className="mt-1 text-sm text-[#66739A]">
+              Explore Kanya Maha Vidyalaya (Tanda Road, Jalandhar - 144004) and active recruiter drive hubs powered by Leaflet &amp; OpenStreetMap.
+            </p>
+          </div>
+        </div>
+        <CampusMap
+          latitude={settings.latitude}
+          longitude={settings.longitude}
+          institutionName={settings.institutionName || KMV_VERIFIED_LOCATION.institutionName}
+          address={settings.address || KMV_VERIFIED_LOCATION.address}
+          recruiterLocations={recruiterLocations}
+          heightClass="h-[340px] sm:h-[400px]"
+          showSearch
+          showRecruiterChips
+        />
+      </section>
     </div>
   );
 };

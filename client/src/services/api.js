@@ -634,6 +634,31 @@ export const api = {
   files: {
     async list() { const r = await request('/files'); return getArray(r, 'files'); },
     async upload(file, folder='My Files') { const body=new FormData(); body.append('file',file); body.append('folder',folder); return request('/files',{method:'POST',body}); },
+    uploadWithProgress(file, folder='My Files', onProgress) {
+      return new Promise((resolve, reject) => {
+        const xhr = new XMLHttpRequest();
+        xhr.open('POST', `${API_BASE_URL}/files`);
+        const token = localStorage.getItem(TOKEN_KEY);
+        if (token) xhr.setRequestHeader('Authorization', `Bearer ${token}`);
+        xhr.upload.onprogress = (ev) => {
+          if (ev.lengthComputable && typeof onProgress === 'function') {
+            onProgress(Math.round((ev.loaded / ev.total) * 100));
+          }
+        };
+        xhr.onload = () => {
+          let payload = {};
+          try { payload = JSON.parse(xhr.responseText || '{}'); } catch {}
+          if (xhr.status >= 200 && xhr.status < 300) resolve(payload);
+          else reject(new Error(payload.message || `Upload failed (HTTP ${xhr.status}).`));
+        };
+        xhr.onerror = () => reject(new Error('Network error during file upload.'));
+        const body = new FormData();
+        body.append('file', file);
+        body.append('folder', folder);
+        xhr.send(body);
+      });
+    },
+    previewUrl(id) { return `${API_BASE_URL}/files/${encodeURIComponent(id)}/preview`; },
     async addVersion(id,file) { const body=new FormData(); body.append('file',file); return request(`/files/${encodeURIComponent(id)}/version`,{method:'POST',body}); },
     async download(id) { return request(`/files/${encodeURIComponent(id)}/download`); },
     async versions(id) { const r=await request(`/files/${encodeURIComponent(id)}/versions`); return getArray(r,'versions'); },
@@ -721,11 +746,23 @@ export const api = {
     async getIntegrationHealth(checkEmail = false) {
       return request(`/admin/integrations/health${checkEmail ? '?checkEmail=true' : ''}`);
     },
-    async probeAiProvider(provider) {
+    async probeAiProvider(provider, options = {}) {
       return request('/admin/integrations/probe', {
         method: 'POST',
-        body: JSON.stringify({ provider }),
+        body: JSON.stringify({ provider, confirmedPaid: Boolean(options.confirmedPaid) }),
       });
+    },
+    async testCloudinaryPdf() {
+      return request('/admin/integrations/test/cloudinary', { method: 'POST' });
+    },
+    async testLiveKit() {
+      return request('/admin/integrations/test/livekit', { method: 'POST' });
+    },
+    async testByteLabs() {
+      return request('/admin/integrations/test/bytelabs', { method: 'POST' });
+    },
+    async testOnlineCompiler() {
+      return request('/admin/integrations/test/onlinecompiler', { method: 'POST' });
     },
     async toggleUserStatus(userId) {
       const result = await request(`/admin/users/${encodeURIComponent(userId)}/status`, { method: 'PATCH', body: JSON.stringify({}) });
@@ -1183,6 +1220,19 @@ export const api = {
     },
     async getAssessmentResults(id) {
       return request(`/coding/assessments/${encodeURIComponent(id)}/results`);
+    },
+    async listSnippets() {
+      const r = await request('/coding/snippets');
+      return r.snippets || [];
+    },
+    async saveSnippet(data) {
+      return request('/coding/snippets', { method: 'POST', body: JSON.stringify(data) });
+    },
+    async updateSnippet(id, data) {
+      return request(`/coding/snippets/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(data) });
+    },
+    async deleteSnippet(id) {
+      return request(`/coding/snippets/${encodeURIComponent(id)}`, { method: 'DELETE' });
     },
   },
 };

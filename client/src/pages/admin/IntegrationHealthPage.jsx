@@ -7,6 +7,7 @@ import {
   Code2,
   Cpu,
   Database,
+  FileText,
   KeyRound,
   LoaderCircle,
   Mail,
@@ -18,15 +19,27 @@ import {
 import { api } from '../../services/api';
 
 const STATUS_META = {
-  working: { label: 'Working', cls: 'border-emerald-200 bg-emerald-50 text-emerald-800', icon: CheckCircle2 },
+  working: { label: 'Passed', cls: 'border-emerald-200 bg-emerald-50 text-emerald-800', icon: CheckCircle2 },
+  passed: { label: 'Passed', cls: 'border-emerald-200 bg-emerald-50 text-emerald-800', icon: CheckCircle2 },
+  failed: { label: 'Failed', cls: 'border-rose-200 bg-rose-50 text-rose-800', icon: XCircle },
+  documentation_required: { label: 'Documentation Required', cls: 'border-amber-200 bg-amber-50 text-amber-900', icon: FileText },
+  confirmation_required: { label: 'Admin Confirm Required', cls: 'border-amber-200 bg-amber-50 text-amber-900', icon: ShieldAlert },
   configured: { label: 'Configured (untested)', cls: 'border-blue-200 bg-blue-50 text-blue-800', icon: Activity },
   dev_persistent: { label: 'Dev Persistent File', cls: 'border-blue-200 bg-blue-50 text-blue-800', icon: KeyRound },
   offline_fallback: { label: 'Offline JSON Fallback', cls: 'border-amber-200 bg-amber-50 text-amber-800', icon: Database },
   local_fallback: { label: 'Local Disk Fallback', cls: 'border-amber-200 bg-amber-50 text-amber-800', icon: Cloud },
   placeholder: { label: 'Placeholder Key', cls: 'border-rose-200 bg-rose-50 text-rose-800', icon: ShieldAlert },
   missing_model: { label: 'Model Missing', cls: 'border-amber-200 bg-amber-50 text-amber-800', icon: AlertCircle },
-  unavailable: { label: 'Unavailable', cls: 'border-rose-200 bg-rose-50 text-rose-800', icon: XCircle },
+  unavailable: { label: 'Failed / Unavailable', cls: 'border-rose-200 bg-rose-50 text-rose-800', icon: XCircle },
+  auth_failed: { label: 'Auth Failed', cls: 'border-rose-200 bg-rose-50 text-rose-800', icon: XCircle },
   not_configured: { label: 'Not Configured', cls: 'border-slate-200 bg-slate-50 text-slate-700', icon: AlertCircle },
+};
+
+const AI_BUTTON_LABELS = {
+  gemini: 'Test Gemini',
+  groq: 'Test Groq',
+  openrouter: 'Test OpenRouter',
+  openai: 'Test OpenAI',
 };
 
 const StatusBadge = ({ status }) => {
@@ -40,12 +53,48 @@ const StatusBadge = ({ status }) => {
   );
 };
 
+const StepList = ({ steps }) => {
+  if (!steps || typeof steps !== 'object') return null;
+  const entries = Object.entries(steps);
+  if (!entries.length) return null;
+  return (
+    <ul className="mt-2 space-y-1 text-[11px]">
+      {entries.map(([key, step]) => (
+        <li key={key} className="flex items-start gap-1.5">
+          {step?.ok ? (
+            <CheckCircle2 size={12} className="mt-0.5 shrink-0 text-emerald-600" />
+          ) : (
+            <XCircle size={12} className="mt-0.5 shrink-0 text-rose-600" />
+          )}
+          <span className="text-[#3C466B]">
+            <strong className="capitalize">{key.replace(/([A-Z])/g, ' $1')}:</strong>{' '}
+            {step?.detail || (step?.ok ? 'OK' : 'Failed')}
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+};
+
 export const IntegrationHealthPage = () => {
   const [health, setHealth] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [probingId, setProbingId] = useState('');
   const [probeMessages, setProbeMessages] = useState({});
+  const [confirmOpenAi, setConfirmOpenAi] = useState(false);
+
+  const [cloudinaryBusy, setCloudinaryBusy] = useState(false);
+  const [cloudinaryResult, setCloudinaryResult] = useState(null);
+
+  const [livekitBusy, setLivekitBusy] = useState(false);
+  const [livekitResult, setLivekitResult] = useState(null);
+
+  const [bytelabsBusy, setBytelabsBusy] = useState(false);
+  const [bytelabsResult, setBytelabsResult] = useState(null);
+
+  const [ocBusy, setOcBusy] = useState(false);
+  const [ocResult, setOcResult] = useState(null);
 
   const loadHealth = useCallback(async (checkEmail = false) => {
     setLoading(true);
@@ -64,24 +113,119 @@ export const IntegrationHealthPage = () => {
     loadHealth(false);
   }, [loadHealth]);
 
-  const handleProbe = async (providerId) => {
+  const handleProbeAi = async (providerId, confirmedPaid = false) => {
+    if (providerId === 'openai' && !confirmedPaid) {
+      setConfirmOpenAi(true);
+      return;
+    }
+    setConfirmOpenAi(false);
     setProbingId(providerId);
     setProbeMessages((prev) => ({ ...prev, [providerId]: null }));
     try {
-      const res = await api.admin.probeAiProvider(providerId);
+      const res = await api.admin.probeAiProvider(providerId, { confirmedPaid });
       const r = res?.result || res;
       setProbeMessages((prev) => ({
         ...prev,
-        [providerId]: { ok: Boolean(r?.probeOk), text: r?.message || 'Probe completed.' },
+        [providerId]: {
+          status: r?.status || (r?.probeOk ? 'passed' : 'failed'),
+          ok: Boolean(r?.probeOk),
+          httpStatus: r?.httpStatus ?? null,
+          checkedAt: r?.checkedAt || new Date().toISOString(),
+          latencyMs: r?.probeLatencyMs ?? r?.telemetry?.lastLatencyMs ?? null,
+          text: r?.message || 'Probe completed.',
+        },
       }));
       await loadHealth(false);
     } catch (err) {
       setProbeMessages((prev) => ({
         ...prev,
-        [providerId]: { ok: false, text: err?.message || 'Probe failed.' },
+        [providerId]: {
+          status: 'failed',
+          ok: false,
+          httpStatus: err?.status || null,
+          checkedAt: new Date().toISOString(),
+          text: err?.message || 'Probe failed.',
+        },
       }));
     } finally {
       setProbingId('');
+    }
+  };
+
+  const handleTestCloudinary = async () => {
+    setCloudinaryBusy(true);
+    try {
+      const res = await api.admin.testCloudinaryPdf();
+      setCloudinaryResult(res?.result || res);
+    } catch (err) {
+      setCloudinaryResult({
+        provider: 'cloudinary',
+        status: 'failed',
+        ok: false,
+        httpStatus: err?.status || null,
+        checkedAt: new Date().toISOString(),
+        message: err?.message || 'Cloudinary PDF test failed.',
+      });
+    } finally {
+      setCloudinaryBusy(false);
+    }
+  };
+
+  const handleTestLiveKit = async () => {
+    setLivekitBusy(true);
+    try {
+      const res = await api.admin.testLiveKit();
+      setLivekitResult(res?.result || res);
+    } catch (err) {
+      setLivekitResult({
+        provider: 'livekit',
+        status: 'failed',
+        ok: false,
+        httpStatus: err?.status || null,
+        checkedAt: new Date().toISOString(),
+        twoParticipantVideoCallTested: false,
+        message: err?.message || 'LiveKit test failed.',
+      });
+    } finally {
+      setLivekitBusy(false);
+    }
+  };
+
+  const handleTestOnlineCompiler = async () => {
+    setOcBusy(true);
+    try {
+      const res = await api.admin.testOnlineCompiler();
+      setOcResult(res?.result || res);
+    } catch (err) {
+      setOcResult({
+        provider: 'onlinecompiler',
+        status: 'failed',
+        ok: false,
+        checkedAt: new Date().toISOString(),
+        message: err?.message || 'OnlineCompiler matrix test failed.',
+        cases: [],
+      });
+    } finally {
+      setOcBusy(false);
+    }
+  };
+
+  const handleTestByteLabs = async () => {
+    setBytelabsBusy(true);
+    try {
+      const res = await api.admin.testByteLabs();
+      setBytelabsResult(res?.result || res);
+    } catch (err) {
+      setBytelabsResult({
+        provider: 'bytelabs',
+        status: 'failed',
+        ok: false,
+        httpStatus: err?.status || null,
+        checkedAt: new Date().toISOString(),
+        message: err?.message || 'ByteLabs status check failed.',
+      });
+    } finally {
+      setBytelabsBusy(false);
     }
   };
 
@@ -101,7 +245,7 @@ export const IntegrationHealthPage = () => {
           <p className="text-xs font-bold uppercase tracking-wider text-[#3154B8]">Admin Diagnostics</p>
           <h2 className="mt-1 text-lg font-extrabold text-[#20245B]">Integration &amp; AI Provider Health</h2>
           <p className="text-xs text-[#66739A]">
-            Secrets remain strictly on the backend. A provider is marked <strong>Working</strong> only after a real authenticated response succeeds.
+            Secrets remain strictly on the backend. Every button runs a real Admin-only backend check — never mock responses.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -111,7 +255,7 @@ export const IntegrationHealthPage = () => {
             onClick={() => loadHealth(true)}
             className="inline-flex items-center gap-1.5 rounded-xl border border-[#DCE3F5] bg-[#F8FAFF] px-3 py-2 text-xs font-bold text-[#20245B] hover:bg-[#EEF0FF] disabled:opacity-50"
           >
-            <Mail size={13} /> Verify SMTP
+            <Mail size={13} /> Verify Resend / SMTP
           </button>
           <button
             type="button"
@@ -150,25 +294,34 @@ export const IntegrationHealthPage = () => {
           <div className="grid gap-3 md:grid-cols-2">
             {(health.ai.providers || []).map((p) => {
               const probe = probeMessages[p.id];
+              const badgeStatus = probe?.status || p.runtimeStatus;
+              const isOpenAi = p.id === 'openai';
               return (
                 <div key={p.id} className="rounded-xl border border-[#DCE3F5] bg-[#F8FAFF] p-4 space-y-2.5">
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div>
-                      <h4 className="text-sm font-extrabold text-[#20245B]">{p.label}</h4>
+                      <h4 className="text-sm font-extrabold text-[#20245B]">
+                        {p.label}
+                        {isOpenAi && (
+                          <span className="ml-2 rounded border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">
+                            Paid API
+                          </span>
+                        )}
+                      </h4>
                       <p className="text-[11px] text-[#66739A]">
                         Env: <code>{p.apiKeyEnv}</code> + <code>{p.modelEnv}</code>
                       </p>
                     </div>
-                    <StatusBadge status={p.runtimeStatus} />
+                    <StatusBadge status={badgeStatus} />
                   </div>
                   <div className="grid grid-cols-2 gap-2 text-[11px] text-[#4E5A82]">
                     <div>Model: <span className="font-semibold text-[#20245B]">{p.model || 'Not set'}</span></div>
-                    <div>Last latency: <span className="font-semibold tabular-nums text-[#20245B]">{p.telemetry?.lastLatencyMs != null ? `${p.telemetry.lastLatencyMs}ms` : '—'}</span></div>
+                    <div>HTTP / Latency: <span className="font-semibold tabular-nums text-[#20245B]">{probe?.httpStatus ? `HTTP ${probe.httpStatus}` : '—'}{probe?.latencyMs != null ? ` · ${probe.latencyMs}ms` : p.telemetry?.lastLatencyMs != null ? ` · ${p.telemetry.lastLatencyMs}ms` : ''}</span></div>
                     <div>Success / Fail: <span className="font-semibold tabular-nums text-[#20245B]">{p.telemetry?.successCount || 0} / {p.telemetry?.failureCount || 0}</span></div>
-                    <div>Last check: <span className="font-semibold text-[#20245B]">{p.telemetry?.lastCheckedAt ? new Date(p.telemetry.lastCheckedAt).toLocaleTimeString() : 'Never'}</span></div>
+                    <div>Last test: <span className="font-semibold text-[#20245B]">{(probe?.checkedAt || p.telemetry?.lastCheckedAt) ? new Date(probe?.checkedAt || p.telemetry.lastCheckedAt).toLocaleTimeString() : 'Never'}</span></div>
                   </div>
                   {p.reason && <p className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] text-amber-900">{p.reason}</p>}
-                  {p.telemetry?.lastError && (
+                  {!probe && p.telemetry?.lastError && (
                     <p className="rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-[11px] text-rose-800">{p.telemetry.lastError}</p>
                   )}
                   {probe && (
@@ -176,14 +329,39 @@ export const IntegrationHealthPage = () => {
                       {probe.text}
                     </p>
                   )}
+
+                  {isOpenAi && confirmOpenAi && (
+                    <div className="rounded-lg border border-amber-300 bg-amber-50 p-2.5 text-[11px] text-amber-900 space-y-2">
+                      <p className="font-semibold">
+                        Confirm live OpenAI request? This sends a tiny prompt using your configured billing-enabled account.
+                      </p>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => handleProbeAi('openai', true)}
+                          className="rounded-lg bg-amber-700 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-amber-800"
+                        >
+                          Yes, Test OpenAI
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmOpenAi(false)}
+                          className="rounded-lg border border-amber-300 bg-white px-2.5 py-1 text-[11px] font-bold text-amber-900"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
                   <button
                     type="button"
                     disabled={!p.configured || probingId === p.id}
-                    onClick={() => handleProbe(p.id)}
+                    onClick={() => handleProbeAi(p.id, false)}
                     className="inline-flex items-center gap-1.5 rounded-lg border border-[#3154B8]/40 bg-white px-3 py-1.5 text-xs font-bold text-[#3154B8] hover:bg-[#EEF0FF] disabled:opacity-45"
                   >
                     {probingId === p.id ? <LoaderCircle size={12} className="animate-spin" /> : <Activity size={12} />}
-                    Test Provider Live
+                    {AI_BUTTON_LABELS[p.id] || 'Test Provider'}
                   </button>
                 </div>
               );
@@ -206,6 +384,7 @@ export const IntegrationHealthPage = () => {
             </div>
             <p className="text-xs text-[#66739A]">
               Active mode: <strong>{health.database.mode === 'mongodb_atlas' ? 'MongoDB Atlas' : 'Offline JSON Fallback'}</strong>
+              {health.database.connectedDbName ? ` · DB: ${health.database.connectedDbName}` : ''}
             </p>
             {health.database.offlineBackupExists && (
               <div className="rounded-xl border border-[#EDF0F7] bg-[#F8FAFF] p-3 text-[11px] text-[#4E5A82]">
@@ -217,9 +396,6 @@ export const IntegrationHealthPage = () => {
                       <div key={key}>{key}: <span className="font-bold text-[#20245B]">{count}</span></div>
                     ))}
                 </div>
-                <p className="mt-2 text-[10px] text-[#66739A]">
-                  Migration command: <code>{health.database.migrationCommand}</code>
-                </p>
               </div>
             )}
           </section>
@@ -233,21 +409,39 @@ export const IntegrationHealthPage = () => {
                 <Cloud size={18} className="text-[#3154B8]" />
                 <h3 className="text-sm font-extrabold text-[#20245B]">File Storage (Cloudinary)</h3>
               </div>
-              <StatusBadge status={health.storage.status} />
+              <StatusBadge status={cloudinaryResult?.status || health.storage.status} />
             </div>
             <p className="text-xs text-[#66739A]">
+              Env: <code>CLOUDINARY_CLOUD_NAME</code>, <code>CLOUDINARY_API_KEY</code>, <code>CLOUDINARY_API_SECRET</code>
+            </p>
+            <p className="text-[11px] text-[#66739A]">
               Local files on disk: <strong className="tabular-nums">{health.storage.localUploadsCount}</strong> · Offline resume records: <strong className="tabular-nums">{health.storage.offlineResumeRecords}</strong>
             </p>
-            {health.storage.missingResumeFiles > 0 && (
-              <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] font-semibold text-amber-900">
-                {health.storage.missingResumeFiles} uploaded resume record(s) reference a missing local file. Metadata is preserved; owners can re-upload.
-              </p>
-            )}
             {health.storage.missingEnv?.length > 0 && (
               <p className="text-[11px] text-[#66739A]">
-                Missing in Settings &gt; Secrets: <code>{health.storage.missingEnv.join(', ')}</code>
+                Missing: <code>{health.storage.missingEnv.join(', ')}</code>
               </p>
             )}
+            {cloudinaryResult && (
+              <div className={`rounded-lg border p-2.5 text-[11px] ${cloudinaryResult.ok ? 'border-emerald-200 bg-emerald-50 text-emerald-900' : 'border-rose-200 bg-rose-50 text-rose-800'}`}>
+                <p className="font-semibold">{cloudinaryResult.message}</p>
+                <p className="mt-1 opacity-80">
+                  {cloudinaryResult.httpStatus ? `HTTP ${cloudinaryResult.httpStatus} · ` : ''}
+                  {cloudinaryResult.latencyMs != null ? `${cloudinaryResult.latencyMs}ms · ` : ''}
+                  {cloudinaryResult.checkedAt ? new Date(cloudinaryResult.checkedAt).toLocaleTimeString() : ''}
+                </p>
+                <StepList steps={cloudinaryResult.steps} />
+              </div>
+            )}
+            <button
+              type="button"
+              disabled={cloudinaryBusy}
+              onClick={handleTestCloudinary}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[#3154B8]/40 bg-white px-3 py-1.5 text-xs font-bold text-[#3154B8] hover:bg-[#EEF0FF] disabled:opacity-45"
+            >
+              {cloudinaryBusy ? <LoaderCircle size={12} className="animate-spin" /> : <Cloud size={12} />}
+              Test Cloudinary PDF Upload
+            </button>
           </section>
         )}
 
@@ -257,9 +451,9 @@ export const IntegrationHealthPage = () => {
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <Code2 size={18} className="text-[#3154B8]" />
-                <h3 className="text-sm font-extrabold text-[#20245B]">OnlineCompiler.io (Primary Execution)</h3>
+                <h3 className="text-sm font-extrabold text-[#20245B]">OnlineCompiler.io (CodeForge)</h3>
               </div>
-              <StatusBadge status={health.onlineCompiler.status} />
+              <StatusBadge status={ocResult?.status || health.onlineCompiler.status} />
             </div>
             <p className="text-xs text-[#66739A]">
               Endpoint: <code>{health.onlineCompiler.apiUrl}</code> · Max concurrent: <strong className="tabular-nums">{health.onlineCompiler.maxConcurrent}</strong>
@@ -267,9 +461,38 @@ export const IntegrationHealthPage = () => {
             </p>
             {health.onlineCompiler.missingEnv?.length > 0 && (
               <p className="text-[11px] text-[#66739A]">
-                Missing in Settings &gt; Secrets: <code>{health.onlineCompiler.missingEnv.join(', ')}</code>
+                Missing: <code>{health.onlineCompiler.missingEnv.join(', ')}</code>
               </p>
             )}
+            {ocResult && (
+              <div className={`rounded-lg border p-2.5 text-[11px] space-y-1.5 ${ocResult.ok ? 'border-emerald-200 bg-emerald-50 text-emerald-900' : 'border-rose-200 bg-rose-50 text-rose-800'}`}>
+                <p className="font-semibold">{ocResult.message}</p>
+                {Array.isArray(ocResult.cases) && ocResult.cases.length > 0 && (
+                  <ul className="space-y-1">
+                    {ocResult.cases.map((c) => (
+                      <li key={c.id} className="flex items-start gap-1.5">
+                        <span className="font-bold">{c.ok ? '✓' : '✗'}</span>
+                        <span>
+                          <strong>{c.label}</strong> — {c.status}
+                          {c.stdout ? ` (out: "${c.stdout}")` : ''}
+                          {c.errorPreview && !c.ok ? ` (${c.errorPreview})` : ''}
+                          {c.latencyMs != null ? ` · ${c.latencyMs}ms` : ''}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
+            <button
+              type="button"
+              disabled={!health.onlineCompiler.configured || ocBusy}
+              onClick={handleTestOnlineCompiler}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[#3154B8]/40 bg-white px-3 py-1.5 text-xs font-bold text-[#3154B8] hover:bg-[#EEF0FF] disabled:opacity-45"
+            >
+              {ocBusy ? <LoaderCircle size={13} className="animate-spin" /> : <Code2 size={13} />}
+              {ocBusy ? 'Testing Languages…' : 'Test Languages (Py/JS/Java/C/C++)'}
+            </button>
           </section>
         )}
 
@@ -281,40 +504,92 @@ export const IntegrationHealthPage = () => {
                 <Video size={18} className="text-[#3154B8]" />
                 <h3 className="text-sm font-extrabold text-[#20245B]">LiveKit Video Rooms</h3>
               </div>
-              <StatusBadge status={health.livekit.status} />
+              <StatusBadge status={livekitResult?.status || health.livekit.status} />
             </div>
             <p className="text-xs text-[#66739A]">
+              Env: <code>LIVEKIT_URL</code>, <code>LIVEKIT_API_KEY</code>, <code>LIVEKIT_API_SECRET</code>
+            </p>
+            <p className="text-[11px] text-[#66739A]">
               {health.livekit.recordingNotice}
             </p>
             {health.livekit.missingEnv?.length > 0 && (
               <p className="text-[11px] text-[#66739A]">
-                Required: <code>{health.livekit.missingEnv.join(', ')}</code>
+                Missing: <code>{health.livekit.missingEnv.join(', ')}</code>
               </p>
             )}
+            {livekitResult && (
+              <div className={`rounded-lg border p-2.5 text-[11px] ${livekitResult.ok ? 'border-emerald-200 bg-emerald-50 text-emerald-900' : 'border-rose-200 bg-rose-50 text-rose-800'}`}>
+                <p className="font-semibold">{livekitResult.message}</p>
+                <p className="mt-1 opacity-80">
+                  {livekitResult.httpStatus ? `HTTP ${livekitResult.httpStatus} · ` : ''}
+                  {livekitResult.latencyMs != null ? `${livekitResult.latencyMs}ms · ` : ''}
+                  {livekitResult.checkedAt ? new Date(livekitResult.checkedAt).toLocaleTimeString() : ''}
+                </p>
+                <StepList steps={livekitResult.steps} />
+                {livekitResult.note && (
+                  <p className="mt-2 rounded border border-amber-200 bg-amber-50 px-2 py-1 text-[10px] font-medium text-amber-900">
+                    {livekitResult.note}
+                  </p>
+                )}
+              </div>
+            )}
+            <button
+              type="button"
+              disabled={livekitBusy}
+              onClick={handleTestLiveKit}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[#3154B8]/40 bg-white px-3 py-1.5 text-xs font-bold text-[#3154B8] hover:bg-[#EEF0FF] disabled:opacity-45"
+            >
+              {livekitBusy ? <LoaderCircle size={12} className="animate-spin" /> : <Video size={12} />}
+              Test LiveKit
+            </button>
           </section>
         )}
 
-        {/* Email & JWT */}
+        {/* Transactional Email & ByteLabs */}
         {health?.email && (
           <section className="rounded-2xl border border-[#DCE3F5] bg-white p-5 space-y-2.5">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <Mail size={18} className="text-[#3154B8]" />
-                <h3 className="text-sm font-extrabold text-[#20245B]">Transactional Email (Resend / SMTP)</h3>
+                <h3 className="text-sm font-extrabold text-[#20245B]">Transactional Email (Resend / ByteLabs)</h3>
               </div>
-              <StatusBadge status={health.email.status} />
+              <StatusBadge status={bytelabsResult?.status || health.email.status} />
             </div>
             <p className="text-xs text-[#66739A]">
-              Provider: <strong>{health.email.provider}</strong>{health.email.message ? ` · ${health.email.message}` : ''}
+              Active provider: <strong>{health.email.provider}</strong>
+              {health.email.fromDomain ? ` · From domain: ${health.email.fromDomain}` : ''}
+              {health.email.message ? ` · ${health.email.message}` : ''}
             </p>
-            {health.email.bytelabsKeyPresent && (
-              <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">
-                ByteLabs key detected ({health.email.bytelabsKeyEnv || 'BYTELABS_MAIL_KEY'}). Official HTTP endpoint documentation is required before switching delivery from {health.email.provider}.
-              </p>
+            {bytelabsResult && (
+              <div className="rounded-lg border border-amber-200 bg-amber-50 p-2.5 text-[11px] text-amber-900 space-y-1.5">
+                <p className="font-semibold">{bytelabsResult.message}</p>
+                <p className="opacity-80">
+                  Checked: {bytelabsResult.checkedAt ? new Date(bytelabsResult.checkedAt).toLocaleTimeString() : '—'}
+                  {bytelabsResult.keyEnvFound ? ` · Secret: ${bytelabsResult.keyEnvFound}` : ''}
+                  {bytelabsResult.activeFallbackProvider ? ` · Active fallback: ${bytelabsResult.activeFallbackProvider}` : ''}
+                </p>
+                {Array.isArray(bytelabsResult.missingDocs) && bytelabsResult.missingDocs.length > 0 && (
+                  <ul className="list-disc pl-4 space-y-0.5 text-[10px]">
+                    {bytelabsResult.missingDocs.map((doc) => (
+                      <li key={doc}>{doc}</li>
+                    ))}
+                  </ul>
+                )}
+              </div>
             )}
+            <button
+              type="button"
+              disabled={bytelabsBusy}
+              onClick={handleTestByteLabs}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[#3154B8]/40 bg-white px-3 py-1.5 text-xs font-bold text-[#3154B8] hover:bg-[#EEF0FF] disabled:opacity-45"
+            >
+              {bytelabsBusy ? <LoaderCircle size={12} className="animate-spin" /> : <Mail size={12} />}
+              Test ByteLabs Email
+            </button>
           </section>
         )}
 
+        {/* JWT */}
         {health?.auth && (
           <section className="rounded-2xl border border-[#DCE3F5] bg-white p-5 space-y-2.5">
             <div className="flex items-center justify-between gap-2">

@@ -139,10 +139,23 @@ router.get("/", async (req, res) => {
   }
 });
 
+function isPdfUploadValid(file) {
+  if (!file) return false;
+  const ext = path.extname(String(file.originalname || "")).toLowerCase();
+  const mime = String(file.mimetype || "").toLowerCase();
+  if (ext === ".pdf" || mime === "application/pdf") {
+    return Buffer.isBuffer(file.buffer) && file.buffer.length >= 5 && file.buffer.subarray(0, 5).toString("utf8") === "%PDF-";
+  }
+  return true;
+}
+
 router.post("/", handlePrivateUpload, async (req, res) => {
   try {
     if (!req.file) {
       return res.status(400).json({ success: false, message: "Choose a file." });
+    }
+    if (!isPdfUploadValid(req.file)) {
+      return res.status(400).json({ success: false, message: "Invalid or corrupted PDF file (missing %PDF- header)." });
     }
     if (!ensureCloudinaryReady(res)) return;
     const r = await uploadCloud(req.file, req.user._id);
@@ -185,6 +198,9 @@ async function uploadNewVersion(req, res) {
     const doc = await PrivateFile.findOne({ _id: req.params.id, owner: req.user._id });
     if (!doc) return res.status(404).json({ success: false, message: "File not found." });
     if (!req.file) return res.status(400).json({ success: false, message: "Choose a new version file." });
+    if (!isPdfUploadValid(req.file)) {
+      return res.status(400).json({ success: false, message: "Invalid or corrupted PDF file (missing %PDF- header). Existing document preserved." });
+    }
     if (!ensureCloudinaryReady(res)) return;
     const r = await uploadCloud(req.file, req.user._id);
     doc.versions.push({

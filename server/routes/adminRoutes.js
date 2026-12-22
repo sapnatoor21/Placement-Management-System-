@@ -104,10 +104,11 @@ router.post("/integrations/probe", ...adminOnly, async (req, res) => {
   try {
     const { probeProvider } = require("../utils/integrationHealthService");
     const providerId = String(req.body?.provider || "").trim().toLowerCase();
+    const confirmedPaid = Boolean(req.body?.confirmedPaid);
     if (!providerId) {
       return res.status(400).json({ success: false, message: "Specify a provider to test (openrouter, groq, gemini, openai)." });
     }
-    const result = await probeProvider(providerId);
+    const result = await probeProvider(providerId, { confirmedPaid });
     return res.json({ success: true, result });
   } catch (error) {
     return res.status(error.statusCode || error.status || 400).json({
@@ -117,11 +118,64 @@ router.post("/integrations/probe", ...adminOnly, async (req, res) => {
   }
 });
 
+router.post("/integrations/test/cloudinary", ...adminOnly, async (req, res) => {
+  try {
+    const { runCloudinaryPdfIntegrationTest } = require("../utils/integrationHealthService");
+    const result = await runCloudinaryPdfIntegrationTest(req.user?._id || null);
+    return res.json({ success: true, result });
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      message: error.message || "Cloudinary PDF test failed.",
+    });
+  }
+});
+
+router.post("/integrations/test/livekit", ...adminOnly, async (req, res) => {
+  try {
+    const { runLiveKitIntegrationTest } = require("../utils/integrationHealthService");
+    const result = await runLiveKitIntegrationTest(req.user || null);
+    return res.json({ success: true, result });
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      message: error.message || "LiveKit test failed.",
+    });
+  }
+});
+
+router.post("/integrations/test/bytelabs", ...adminOnly, async (_req, res) => {
+  try {
+    const { checkByteLabsIntegrationStatus } = require("../utils/integrationHealthService");
+    const result = checkByteLabsIntegrationStatus();
+    return res.json({ success: true, result });
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      message: error.message || "ByteLabs status check failed.",
+    });
+  }
+});
+
+router.post("/integrations/test/onlinecompiler", ...adminOnly, async (_req, res) => {
+  try {
+    const { runOnlineCompilerIntegrationTest } = require("../utils/integrationHealthService");
+    const result = await runOnlineCompilerIntegrationTest();
+    return res.json({ success: true, result });
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      message: error.message || "OnlineCompiler integration test failed.",
+    });
+  }
+});
+
 router.get("/site-settings", ...adminOnly, async (_req, res) => {
   try {
     const SiteSettings = require("../models/SiteSettings");
+    const { normalizeSiteSettingsLocation } = require("../utils/kmvLocation");
     const settings = await SiteSettings.findOneAndUpdate({ key: "public" }, { $setOnInsert: { key: "public" } }, { new: true, upsert: true, setDefaultsOnInsert: true });
-    return res.json({ success: true, settings });
+    return res.json({ success: true, settings: normalizeSiteSettingsLocation(settings) });
   } catch (error) { return res.status(500).json({ success: false, message: "Unable to load website settings." }); }
 });
 router.patch("/site-settings", ...adminOnly, async (req, res) => {

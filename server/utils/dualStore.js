@@ -29,6 +29,7 @@ const CodingSubmission = require("../models/CodingSubmission");
 const CodingAssessment = require("../models/CodingAssessment");
 const AssessmentResult = require("../models/AssessmentResult");
 const AssessmentActivityLog = require("../models/AssessmentActivityLog");
+const CodingSnippet = require("../models/CodingSnippet");
 
 const MODELS = {
   users: { Model: User, storeKey: "users" },
@@ -56,6 +57,7 @@ const MODELS = {
   codingAssessments: { Model: CodingAssessment, storeKey: "codingAssessments" },
   assessmentResults: { Model: AssessmentResult, storeKey: "assessmentResults" },
   assessmentActivityLogs: { Model: AssessmentActivityLog, storeKey: "assessmentActivityLogs" },
+  codingSnippets: { Model: CodingSnippet, storeKey: "codingSnippets" },
 };
 
 function isMongoOnline() {

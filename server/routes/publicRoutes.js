@@ -13,8 +13,9 @@ const router = express.Router();
 router.get("/site-settings", async (_req, res) => {
   try {
     const SiteSettings = require("../models/SiteSettings");
+    const { normalizeSiteSettingsLocation } = require("../utils/kmvLocation");
     const settings = await SiteSettings.findOne({ key: "public" }).lean();
-    return res.json({ success: true, settings: settings || { institutionName: "Kanya Maha Vidyalaya (Autonomous)", address: "Vidyalaya Marg, Jalandhar - 144004, Punjab, India", phonePrimary: "+91 181 2296605", phoneSecondary: "+91 181 2296606", email: "placement@kmv.ac.in", latitude: 31.325986, longitude: 75.576262, officialWebsite: "https://www.kmvjalandhar.ac.in/", placementGallery: "https://www.kmvjalandhar.ac.in/photo_galleries/placement-cell/" } });
+    return res.json({ success: true, settings: normalizeSiteSettingsLocation(settings) });
   } catch (error) { console.error("PUBLIC SITE SETTINGS:", error.message); return res.status(500).json({ success: false, message: "Unable to load website contact details." }); }
 });
 

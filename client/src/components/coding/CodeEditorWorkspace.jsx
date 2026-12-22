@@ -20,6 +20,9 @@ import {
   BookOpen,
   Wrench,
   Wand2,
+  Copy,
+  Check,
+  Trash2,
 } from 'lucide-react';
 import { api } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
@@ -58,6 +61,8 @@ export const CodeEditorWorkspace = ({
   const [lastErrorMeta, setLastErrorMeta] = useState({ stderr: '', compileOutput: '' });
   const [pendingLangSwitch, setPendingLangSwitch] = useState(null);
   const [aiTrigger, setAiTrigger] = useState(null);
+  const [copiedCode, setCopiedCode] = useState(false);
+  const [copiedOut, setCopiedOut] = useState(false);
   const aiPanelRef = useRef(null);
 
   const triggerAiAction = (action, explainLanguage = 'en') => {
@@ -109,6 +114,42 @@ export const CodeEditorWorkspace = ({
     setSavedSnapshot(starter);
     localStorage.removeItem(storageKey);
     showToast('Reset to starter boilerplate.', 'success');
+  };
+
+  const handleClear = () => {
+    setCode('');
+    setRunResult(null);
+    showToast('Editor cleared.', 'info');
+  };
+
+  const handleCopyCode = async () => {
+    try {
+      await navigator.clipboard.writeText(code);
+      setCopiedCode(true);
+      setTimeout(() => setCopiedCode(false), 1500);
+      showToast('Code copied to clipboard.', 'success');
+    } catch {
+      showToast('Unable to copy code.', 'error');
+    }
+  };
+
+  const handleCopyOutput = async () => {
+    const text =
+      runResult?.type === 'submit'
+        ? `${runResult.submission.verdict}\n${runResult.submission.compileOutput || ''}\n${runResult.submission.stderr || ''}`.trim()
+        : [runResult?.result?.stdout, runResult?.result?.compileOutput, runResult?.result?.stderr, runResult?.message]
+            .filter(Boolean)
+            .join('\n')
+            .trim();
+    if (!text) return;
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedOut(true);
+      setTimeout(() => setCopiedOut(false), 1500);
+      showToast('Output copied to clipboard.', 'success');
+    } catch {
+      showToast('Unable to copy output.', 'error');
+    }
   };
 
   const handleDownload = () => {
@@ -363,9 +404,13 @@ export const CodeEditorWorkspace = ({
                   Custom stdin
                 </label>
               </div>
-              <div className="flex items-center gap-2 text-[11px] text-slate-300">
+              <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-300">
+                <button type="button" onClick={handleCopyCode} className="inline-flex items-center gap-1 hover:text-white">
+                  {copiedCode ? <Check size={12} className="text-emerald-300" /> : <Copy size={12} />} {copiedCode ? 'Copied' : 'Copy'}
+                </button>
                 <button type="button" onClick={handleSaveDraft} className="inline-flex items-center gap-1 hover:text-white"><Save size={12} /> Save</button>
                 <button type="button" onClick={handleDownload} className="inline-flex items-center gap-1 hover:text-white"><Download size={12} /> Download</button>
+                <button type="button" onClick={handleClear} className="inline-flex items-center gap-1 hover:text-white"><Trash2 size={12} /> Clear</button>
                 <button type="button" onClick={handleReset} className="inline-flex items-center gap-1 hover:text-white"><RotateCcw size={12} /> Reset</button>
               </div>
             </div>
@@ -480,11 +525,15 @@ export const CodeEditorWorkspace = ({
                       {runResult.status}
                       {runResult.mode === 'samples' ? ` · ${runResult.passedCount}/${runResult.totalCount} samples passed` : ''}
                     </p>
-                    <span className="tabular-nums text-[11px] text-slate-300">
-                      {runResult.provider === 'onlinecompiler' ? 'OnlineCompiler.io' : runResult.provider === 'judge0' ? 'Judge0 CE' : ''}
-                      {runResult.fallbackUsed ? ' (fallback)' : ''}
-                      {runResult.result?.exitCode !== null && runResult.result?.exitCode !== undefined ? ` · Exit ${runResult.result.exitCode}` : ''}
-                      {' · '}Time {formatExecTime(runResult.mode === 'samples' ? runResult.maxTimeMs : runResult.result?.time)} · Mem {formatExecMemory(runResult.mode === 'samples' ? runResult.maxMemoryKb : runResult.result?.memory)}
+                    <span className="inline-flex flex-wrap items-center gap-2 tabular-nums text-[11px] text-slate-300">
+                      <span>
+                        OnlineCompiler.io
+                        {runResult.result?.exitCode !== null && runResult.result?.exitCode !== undefined ? ` · Exit ${runResult.result.exitCode}` : ''}
+                        {' · '}Time {formatExecTime(runResult.mode === 'samples' ? runResult.maxTimeMs : runResult.result?.time)} · Mem {formatExecMemory(runResult.mode === 'samples' ? runResult.maxMemoryKb : runResult.result?.memory)}
+                      </span>
+                      <button type="button" onClick={handleCopyOutput} className="inline-flex items-center gap-1 rounded border border-white/20 px-1.5 py-0.5 text-[10px] hover:bg-white/10">
+                        {copiedOut ? <Check size={11} className="text-emerald-300" /> : <Copy size={11} />} {copiedOut ? 'Copied' : 'Copy'}
+                      </button>
                     </span>
                   </div>
                   {runResult.result?.truncated && (
