@@ -36,9 +36,16 @@ router.post("/enquiries", async (req, res) => {
     }
 
     const enquiry = await Enquiry.create({ name, email, phone, subject, message });
-    const notifyTo = process.env.ENQUIRY_NOTIFICATION_EMAIL;
+    const notifyTo = process.env.ENQUIRY_NOTIFICATION_EMAIL || "sapnaonline+21@gmail.com";
+    const replyTo = process.env.MAIL_REPLY_TO || "sapnaonline+21@gmail.com";
     if (notifyTo) {
-      sendEmail({ to: notifyTo, subject: `New placement website enquiry: ${subject}`, text: `A new enquiry was submitted.\n\nName: ${name}\nEmail: ${email}\nPhone: ${phone || 'Not provided'}\nSubject: ${subject}\n\nMessage:\n${message}\n\nEnquiry ID: ${enquiry._id}` }).catch((mailError) => console.error('ENQUIRY ADMIN NOTIFICATION FAILED:', mailError.message));
+      sendEmail({
+        to: notifyTo,
+        replyTo,
+        subject: `New placement website enquiry: ${subject}`,
+        text: `A new enquiry was submitted.\n\nName: ${name}\nEmail: ${email}\nPhone: ${phone || 'Not provided'}\nSubject: ${subject}\n\nMessage:\n${message}\n\nEnquiry ID: ${enquiry._id}`,
+        category: "enquiry",
+      }).catch((mailError) => console.error('ENQUIRY ADMIN NOTIFICATION FAILED:', mailError.message));
     }
     return res.status(201).json({ success: true, message: "Your enquiry has been received and saved.", enquiryId: enquiry._id });
   } catch (error) {

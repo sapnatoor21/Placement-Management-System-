@@ -212,8 +212,6 @@ app.get("/api/health", (req, res) => {
       onlineCompilerConfigured: require("./utils/onlineCompilerService").getOnlineCompilerConfig().configured,
       onlineCompilerStatus: require("./utils/onlineCompilerService").getOnlineCompilerConfig().status,
       executionPrimaryProvider: require("./utils/codeExecutionService").getExecutionProviderConfig().primaryProvider,
-      judge0Configured: require("./utils/judge0Service").getJudge0Config().configured,
-      judge0Mode: require("./utils/judge0Service").getJudge0Config().mode,
       livekitConfigured: Boolean(
         process.env.LIVEKIT_URL &&
           process.env.LIVEKIT_API_KEY &&
@@ -224,11 +222,13 @@ app.get("/api/health", (req, res) => {
       emailMode: require("./utils/emailService").getEmailProviderStatus().mode,
       emailSandbox: require("./utils/emailService").getEmailProviderStatus().sandboxSender,
       bytelabsKeyPresent: require("./utils/emailService").getEmailProviderStatus().bytelabsKeyPresent,
+      bytelabsKeyEnv: require("./utils/emailService").getEmailProviderStatus().bytelabsKeyEnv,
       jwtMode: process.env.JWT_SECRET_SOURCE || "unset",
     },
     secretInventory: {
       MY_GEMINI_API_KEY: Boolean(String(process.env.MY_GEMINI_API_KEY || "").trim()),
       GEMINI_API_KEY: Boolean(String(process.env.GEMINI_API_KEY || "").trim()),
+      BYTELABS_MAIL_KEY: Boolean(String(process.env.BYTELABS_MAIL_KEY || "").trim()),
       BYTELABS_API_KEY: Boolean(String(process.env.BYTELABS_API_KEY || "").trim()),
       RESEND_API_KEY: Boolean(String(process.env.RESEND_API_KEY || "").trim()),
       CLOUDINARY_CLOUD_NAME: Boolean(String(process.env.CLOUDINARY_CLOUD_NAME || "").trim()),
@@ -239,8 +239,9 @@ app.get("/api/health", (req, res) => {
       JWT_SECRET: process.env.JWT_SECRET_SOURCE === "env",
       EMAIL_PROVIDER: Boolean(String(process.env.EMAIL_PROVIDER || "").trim()),
       MAIL_FROM: Boolean(String(process.env.MAIL_FROM || "").trim()),
+      MAIL_REPLY_TO: Boolean(String(process.env.MAIL_REPLY_TO || "").trim()),
+      ENQUIRY_NOTIFICATION_EMAIL: Boolean(String(process.env.ENQUIRY_NOTIFICATION_EMAIL || "").trim()),
       SMTP_HOST: Boolean(String(process.env.SMTP_HOST || process.env.MAIL_HOST || "").trim()),
-      JUDGE0_API_KEY: Boolean(String(process.env.JUDGE0_API_KEY || "").trim()),
       OPENROUTER_API_KEY: Boolean(String(process.env.OPENROUTER_API_KEY || "").trim()),
       GROQ_API_KEY: Boolean(String(process.env.GROQ_API_KEY || "").trim()),
       OPENAI_API_KEY: Boolean(String(process.env.OPENAI_API_KEY || "").trim()),

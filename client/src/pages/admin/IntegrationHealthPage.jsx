@@ -263,32 +263,11 @@ export const IntegrationHealthPage = () => {
             </div>
             <p className="text-xs text-[#66739A]">
               Endpoint: <code>{health.onlineCompiler.apiUrl}</code> · Max concurrent: <strong className="tabular-nums">{health.onlineCompiler.maxConcurrent}</strong>
+              {health.onlineCompiler.compilerCount ? ` · Live compilers: ${health.onlineCompiler.compilerCount}` : ''}
             </p>
             {health.onlineCompiler.missingEnv?.length > 0 && (
               <p className="text-[11px] text-[#66739A]">
                 Missing in Settings &gt; Secrets: <code>{health.onlineCompiler.missingEnv.join(', ')}</code>
-              </p>
-            )}
-          </section>
-        )}
-
-        {/* Judge0 */}
-        {health?.judge0 && (
-          <section className="rounded-2xl border border-[#DCE3F5] bg-white p-5 space-y-2.5">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <Code2 size={18} className="text-[#3154B8]" />
-                <h3 className="text-sm font-extrabold text-[#20245B]">Judge0 CE (Fallback Execution)</h3>
-              </div>
-              <StatusBadge status={health.judge0.status} />
-            </div>
-            <p className="text-xs text-[#66739A]">
-              Endpoint: <code>{health.judge0.apiUrl}</code>
-              {health.judge0.mode === 'public_ce' ? ' · Public Judge0 CE Sandbox (no API key required)' : ''}
-            </p>
-            {health.judge0.missingEnv?.length > 0 && (
-              <p className="text-[11px] text-[#66739A]">
-                Required: <code>{health.judge0.missingEnv.join(', ')}</code> · Optional: <code>{health.judge0.optionalEnv.join(', ')}</code>
               </p>
             )}
           </section>
@@ -328,6 +307,11 @@ export const IntegrationHealthPage = () => {
             <p className="text-xs text-[#66739A]">
               Provider: <strong>{health.email.provider}</strong>{health.email.message ? ` · ${health.email.message}` : ''}
             </p>
+            {health.email.bytelabsKeyPresent && (
+              <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">
+                ByteLabs key detected ({health.email.bytelabsKeyEnv || 'BYTELABS_MAIL_KEY'}). Official HTTP endpoint documentation is required before switching delivery from {health.email.provider}.
+              </p>
+            )}
           </section>
         )}
 

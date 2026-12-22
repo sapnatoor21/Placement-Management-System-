@@ -103,7 +103,14 @@ function sanitizeLogText(text, category) {
 }
 
 function sanitizeErrorMessage(msg) {
-  return String(msg || "Unknown email error")
+  let clean = String(msg || "Unknown email error");
+  for (const envName of ["BYTELABS_MAIL_KEY", "BYTELABS_API_KEY", "RESEND_API_KEY", "SMTP_PASS", "MAIL_PASS"]) {
+    const secretVal = String(process.env[envName] || "").trim();
+    if (secretVal && secretVal.length >= 6) {
+      clean = clean.split(secretVal).join("[REDACTED_KEY]");
+    }
+  }
+  return clean
     .replace(/\b(re_[A-Za-z0-9_\-]{10,})\b/g, "[REDACTED_KEY]")
     .replace(/Bearer\s+[A-Za-z0-9._\-]+/gi, "Bearer [REDACTED]")
     .slice(0, 500);
@@ -349,13 +356,21 @@ function getEmailProviderStatus() {
           ? "smtp"
           : null;
 
-  const bytelabsKeyPresent = Boolean(String(process.env.BYTELABS_API_KEY || "").trim());
+  const bytelabsMailKey = String(process.env.BYTELABS_MAIL_KEY || "").trim();
+  const bytelabsApiKey = String(process.env.BYTELABS_API_KEY || "").trim();
+  const bytelabsKeyPresent = Boolean(bytelabsMailKey || bytelabsApiKey);
+  const bytelabsKeyEnv = bytelabsMailKey
+    ? "BYTELABS_MAIL_KEY"
+    : bytelabsApiKey
+      ? "BYTELABS_API_KEY"
+      : null;
 
   return {
     mode,
     preferredProvider: preferred,
     emailProviderEnvSet: Boolean(String(process.env.EMAIL_PROVIDER || "").trim()),
     bytelabsKeyPresent,
+    bytelabsKeyEnv,
     bytelabsDocsRequired: bytelabsKeyPresent,
     resendKeyPresent: Boolean(resend),
     resendConfigured: Boolean(resend && from),

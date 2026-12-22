@@ -156,13 +156,13 @@ router.get("/config", async (_req, res) => {
     executionConfigured: cfg.configured,
     executionProvider: cfg.primaryProvider,
     executionProviderLabel: cfg.primaryLabel,
-    fallbackEnabled: cfg.fallbackEnabled,
+    fallbackEnabled: false,
     onlineCompilerConfigured: cfg.onlineCompiler.configured,
     onlineCompilerStatus: cfg.onlineCompiler.status,
     judge0Configured: cfg.configured,
-    judge0Mode: cfg.primaryProvider === "onlinecompiler" ? "onlinecompiler" : cfg.judge0.mode,
+    judge0Mode: "onlinecompiler",
     judge0Provider: cfg.primaryLabel,
-    judge0BaseUrl: cfg.primaryProvider === "onlinecompiler" ? cfg.onlineCompiler.apiUrl : cfg.judge0.apiUrl,
+    judge0BaseUrl: cfg.onlineCompiler.apiUrl,
     languages: cfg.languages,
     aiConfigured: aiStatus.configured,
     aiActiveProvider: aiStatus.activeProvider,
@@ -171,10 +171,7 @@ router.get("/config", async (_req, res) => {
     geminiStatus: geminiStatus.status,
     geminiModel: geminiStatus.model,
     geminiKeySource: geminiStatus.keySource,
-    disclaimer:
-      cfg.primaryProvider === "onlinecompiler"
-        ? "Code executes remotely in isolated OnlineCompiler.io sandboxes (never inside the application server)."
-        : "Code executes exclusively on the external Judge0 CE sandbox (never inside the application server).",
+    disclaimer: "Code executes remotely in isolated OnlineCompiler.io sandboxes (never inside the application server).",
   });
 });
 

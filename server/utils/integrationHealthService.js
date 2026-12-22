@@ -4,7 +4,7 @@ const mongoose = require("mongoose");
 const { getAllProvidersHealth, probeProvider } = require("./aiProviderService");
 const { getCloudinaryStatus, verifyCloudinaryConnection } = require("../config/cloudinary");
 const { verifyEmailConnection, getEmailProviderStatus } = require("./emailService");
-const { getJudge0Config } = require("./judge0Service");
+const { getOnlineCompilerConfig, checkOnlineCompilerHealth } = require("./onlineCompilerService");
 
 const OFFLINE_DB_PATH = path.join(__dirname, "..", ".offline-db.json");
 const UPLOADS_DIR = path.join(__dirname, "..", "uploads");
@@ -74,10 +74,12 @@ async function getFullIntegrationHealth({ checkEmail = false, checkCloudinary = 
   const mongoConfigured = Boolean(process.env.MONGODB_URI || process.env.MONGO_URI);
   const mongoConnected = mongoose.connection.readyState === 1;
 
-  const judge0Cfg = getJudge0Config();
-  const judge0Configured = Boolean(judge0Cfg.configured);
-  const judge0Url = judge0Cfg.apiUrl;
-  const judge0HostConfigured = Boolean(String(process.env.JUDGE0_API_HOST || "").trim());
+  const ocCfg = getOnlineCompilerConfig();
+  const ocHealth = await checkOnlineCompilerHealth().catch(() => ({
+    ...ocCfg,
+    reachable: false,
+    compilerCount: 0,
+  }));
 
   const livekitMissing = [];
   if (!String(process.env.LIVEKIT_URL || "").trim()) livekitMissing.push("LIVEKIT_URL");
@@ -92,6 +94,9 @@ async function getFullIntegrationHealth({ checkEmail = false, checkCloudinary = 
     status: emailProviderInfo.configured ? "configured" : "not_configured",
     mode: emailProviderInfo.mode,
     provider: emailProviderInfo.activeProvider || emailProviderInfo.preferredProvider || "resend",
+    bytelabsKeyPresent: emailProviderInfo.bytelabsKeyPresent,
+    bytelabsKeyEnv: emailProviderInfo.bytelabsKeyEnv,
+    bytelabsDocsRequired: emailProviderInfo.bytelabsDocsRequired,
     resendConfigured: emailProviderInfo.resendConfigured,
     smtpConfigured: emailProviderInfo.smtpConfigured,
     fallbackAvailable: emailProviderInfo.fallbackAvailable,
@@ -156,24 +161,15 @@ async function getFullIntegrationHealth({ checkEmail = false, checkCloudinary = 
       offlineResumeRecords: resumeFiles.total,
       missingResumeFiles: resumeFiles.missing,
     },
-    onlineCompiler: (() => {
-      const oc = require("./onlineCompilerService").getOnlineCompilerConfig();
-      return {
-        configured: oc.configured,
-        status: oc.status,
-        apiUrl: oc.apiUrl,
-        maxConcurrent: oc.maxConcurrent,
-        missingEnv: oc.configured ? [] : ["ONLINECOMPILER_API_KEY"],
-      };
-    })(),
-    judge0: {
-      configured: judge0Configured,
-      mode: judge0Cfg.mode,
-      status: !judge0Configured ? "not_configured" : judge0Cfg.mode === "public_ce" ? "working" : "configured",
-      apiUrl: judge0Url,
-      hostConfigured: judge0HostConfigured,
-      missingEnv: judge0Cfg.mode === "public_ce" ? [] : judge0Configured ? [] : ["JUDGE0_API_KEY"],
-      optionalEnv: ["JUDGE0_API_KEY", "JUDGE0_API_URL", "JUDGE0_API_HOST"],
+    onlineCompiler: {
+      configured: ocCfg.configured,
+      status: ocCfg.configured ? (ocHealth.reachable ? "configured" : "unavailable") : ocCfg.status,
+      reachable: Boolean(ocHealth.reachable),
+      httpStatus: ocHealth.httpStatus || null,
+      compilerCount: ocHealth.compilerCount || 0,
+      apiUrl: ocCfg.apiUrl,
+      maxConcurrent: ocCfg.maxConcurrent,
+      missingEnv: ocCfg.configured ? [] : ["ONLINECOMPILER_API_KEY"],
     },
     livekit: {
       configured: livekitConfigured,
