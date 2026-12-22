@@ -19,7 +19,7 @@ A JavaScript full-stack placement platform with Student, Recruiter and Admin wor
 
 1. Install Node.js 20+ (Node 22 recommended).
 2. Copy `server/.env.example` to `server/.env`.
-3. Add your MongoDB URI and a long random JWT secret. Set `ADMIN_EMAIL=admin@gmail.com`, `ADMIN_PASSWORD=admin123` and `ADMIN_NAME=KMV Placement Cell Admin` for local demo admin access.
+3. Add your MongoDB URI and a long random JWT secret. Set `ADMIN_EMAIL=`sapnaonline+21@gmail.com, `ADMIN_PASSWORD=admin123` and `ADMIN_NAME=KMV Placement Cell Admin` for local demo admin access.
 4. Add only the provider credentials you intend to use (see Configuration below).
 5. In the project root, run `npm install`.
 6. Run `npm --prefix client install` and `npm --prefix server install`.
