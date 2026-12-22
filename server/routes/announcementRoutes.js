@@ -57,7 +57,7 @@ router.get('/', async (_req, res) => {
       startsAt: { $lte: now },
       $or: [{ expiresAt: null }, { expiresAt: { $gte: now } }],
     })
-      .sort({ createdAt: -1 })
+      .sort({ isPinned: -1, createdAt: -1 })
       .lean();
     res.json({ success: true, announcements });
   } catch (error) {
@@ -66,8 +66,12 @@ router.get('/', async (_req, res) => {
 });
 
 router.get('/manage', ...adminOnly, async (_req, res) => {
-  const announcements = await Notice.find({}).sort({ createdAt: -1 }).lean();
-  res.json({ success: true, announcements });
+  try {
+    const announcements = await Notice.find({}).sort({ isPinned: -1, createdAt: -1 }).lean();
+    res.json({ success: true, announcements });
+  } catch (error) {
+    res.status(500).json({ success: false, message: 'Unable to load notices.' });
+  }
 });
 
 router.post('/', ...adminOnly, async (req, res) => {
@@ -108,39 +112,47 @@ router.post('/', ...adminOnly, async (req, res) => {
 });
 
 router.patch('/:id', ...adminOnly, async (req, res) => {
-  if (!mongoose.isValidObjectId(req.params.id)) {
-    return res.status(400).json({ success: false, message: 'Invalid notice ID.' });
-  }
-  const previous = await Notice.findById(req.params.id).lean();
-  if (!previous) return res.status(404).json({ success: false, message: 'Notice not found.' });
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ success: false, message: 'Invalid notice ID.' });
+    }
+    const previous = await Notice.findById(req.params.id).lean();
+    if (!previous) return res.status(404).json({ success: false, message: 'Notice not found.' });
 
-  const allowed = [
-    'title',
-    'message',
-    'category',
-    'targetAudience',
-    'isPinned',
-    'authorName',
-    'startsAt',
-    'expiresAt',
-    'isPublished',
-  ];
-  const update = Object.fromEntries(Object.entries(req.body).filter(([key]) => allowed.includes(key)));
-  if (req.body.content && !req.body.message) update.message = req.body.content;
-  const notice = await Notice.findByIdAndUpdate(req.params.id, update, { new: true, runValidators: true });
-  if (!previous.isPublished && notice.isPublished) {
-    await broadcastNoticeNotifications(req, notice);
+    const allowed = [
+      'title',
+      'message',
+      'category',
+      'targetAudience',
+      'isPinned',
+      'authorName',
+      'startsAt',
+      'expiresAt',
+      'isPublished',
+    ];
+    const update = Object.fromEntries(Object.entries(req.body || {}).filter(([key]) => allowed.includes(key)));
+    if (req.body?.content && !req.body?.message) update.message = req.body.content;
+    const notice = await Notice.findByIdAndUpdate(req.params.id, update, { new: true, runValidators: true });
+    if (!previous.isPublished && notice.isPublished) {
+      await broadcastNoticeNotifications(req, notice);
+    }
+    res.json({ success: true, notice });
+  } catch (error) {
+    res.status(400).json({ success: false, message: error.message || 'Unable to update notice.' });
   }
-  res.json({ success: true, notice });
 });
 
 router.delete('/:id', ...adminOnly, async (req, res) => {
-  if (!mongoose.isValidObjectId(req.params.id)) {
-    return res.status(400).json({ success: false, message: 'Invalid notice ID.' });
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ success: false, message: 'Invalid notice ID.' });
+    }
+    const notice = await Notice.findByIdAndDelete(req.params.id);
+    if (!notice) return res.status(404).json({ success: false, message: 'Notice not found.' });
+    res.json({ success: true, message: 'Notice deleted.' });
+  } catch (error) {
+    res.status(500).json({ success: false, message: 'Unable to delete notice.' });
   }
-  const notice = await Notice.findByIdAndDelete(req.params.id);
-  if (!notice) return res.status(404).json({ success: false, message: 'Notice not found.' });
-  res.json({ success: true, message: 'Notice deleted.' });
 });
 
 module.exports = router;

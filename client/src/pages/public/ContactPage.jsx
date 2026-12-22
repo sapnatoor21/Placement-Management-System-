@@ -37,11 +37,11 @@ export const ContactPage = () => {
         if (active && val) setSettings((curr) => ({ ...curr, ...val }));
       })
       .catch(() => {});
-    fetch('/api/public/locations')
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data) => {
-        if (active && Array.isArray(data?.locations)) {
-          setRecruiterLocations(data.locations);
+    api.public
+      .getLocations()
+      .then((locations) => {
+        if (active && Array.isArray(locations)) {
+          setRecruiterLocations(locations);
         }
       })
       .catch(() => {});

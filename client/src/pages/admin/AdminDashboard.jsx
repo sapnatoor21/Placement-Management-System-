@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { api } from '../../services/api';
 import { StatCard } from '../../components/common/StatCard';
@@ -20,18 +20,50 @@ export const AdminDashboard = ({ onSelectTab }) => {
   const [analytics, setAnalytics] = useState(null);
   const [dashStats, setDashStats] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
+
+  const loadAdminMetrics = useCallback(async () => {
+    setLoading(true);
+    setLoadError('');
+    try {
+      const [statsRes, dashRes] = await Promise.allSettled([
+        api.admin.getAnalytics(),
+        api.admin.getDashboard(),
+      ]);
+
+      const failed = [];
+      if (statsRes.status === 'fulfilled') {
+        setAnalytics(statsRes.value);
+      } else {
+        setAnalytics(null);
+        failed.push('analytics');
+      }
+
+      if (dashRes.status === 'fulfilled') {
+        const dash = dashRes.value;
+        setDashStats(dash?.statistics || dash?.stats || dash || null);
+      } else {
+        setDashStats(null);
+        failed.push('dashboard statistics');
+      }
+
+      if (failed.length > 0) {
+        const reason =
+          (statsRes.status === 'rejected' && statsRes.reason?.message) ||
+          (dashRes.status === 'rejected' && dashRes.reason?.message) ||
+          '';
+        setLoadError(
+          `Could not load ${failed.join(' and ')}.${reason ? ` ${reason}` : ''}`
+        );
+      }
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
-    Promise.all([
-      api.admin.getAnalytics().catch(() => null),
-      api.admin.getDashboard().catch(() => null),
-    ])
-      .then(([stats, dash]) => {
-        setAnalytics(stats);
-        setDashStats(dash?.statistics || dash?.stats || dash || null);
-      })
-      .finally(() => setLoading(false));
-  }, []);
+    loadAdminMetrics();
+  }, [loadAdminMetrics]);
 
   return (
     <div className="space-y-8">
@@ -67,6 +99,19 @@ export const AdminDashboard = ({ onSelectTab }) => {
       </div>
 
       {loading && <p className="text-xs text-[#66739A]">Loading institutional metrics...</p>}
+
+      {loadError && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 p-4 text-xs text-rose-700">
+          <span>{loadError}</span>
+          <button
+            type="button"
+            onClick={loadAdminMetrics}
+            className="rounded-lg border border-rose-300 bg-white px-3 py-1.5 font-bold text-rose-700 hover:bg-rose-100"
+          >
+            Retry
+          </button>
+        </div>
+      )}
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6">
         <StatCard title="Registered Students" value={analytics?.totalStudents ?? dashStats?.students ?? 0} subtitle="Total student profiles" icon={Users} variant="blue" />

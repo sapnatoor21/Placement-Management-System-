@@ -21,6 +21,7 @@ const STANDARD_COURSES = ['BCA', 'MCA', 'B.Sc IT', 'M.Sc IT', 'B.Tech CSE', 'B.C
 export const OpportunitiesPage = () => {
   const { user, setAuthModal, showToast } = useAuth();
   const [drives, setDrives] = useState([]);
+  const [drivesTotal, setDrivesTotal] = useState(0);
   const [applications, setApplications] = useState([]);
   const [recommendations, setRecommendations] = useState([]);
   const [savedIds, setSavedIds] = useState(new Set());
@@ -30,24 +31,67 @@ export const OpportunitiesPage = () => {
   const [industry, setIndustry] = useState('All');
   const [jobType, setJobType] = useState('All');
   const [course, setCourse] = useState('All');
+  const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [studentWarning, setStudentWarning] = useState('');
   const [applyingId, setApplyingId] = useState('');
+
+  const PAGE_SIZE = 12;
 
   const load = async () => {
     setLoading(true);
     setError('');
+    setStudentWarning('');
     try {
-      const results = await Promise.all([
-        api.drives.getAllDrives(),
-        user?.role === 'student' ? api.student.getApplications() : Promise.resolve([]),
-        user?.role === 'student' ? api.career.getRecommendations().catch(() => []) : Promise.resolve([]),
-        user?.role === 'student' ? api.student.getSavedJobs().catch(() => []) : Promise.resolve([]),
+      const isStudent = user?.role === 'student';
+      const [drivesRes, appsRes, recsRes, savedRes] = await Promise.allSettled([
+        api.drives.searchDrives({ limit: 100 }),
+        isStudent ? api.student.getApplications() : Promise.resolve([]),
+        isStudent ? api.career.getRecommendations() : Promise.resolve([]),
+        isStudent ? api.student.getSavedJobs() : Promise.resolve([]),
       ]);
-      setDrives(results[0]);
-      setApplications(results[1]);
-      setRecommendations(results[2]);
-      setSavedIds(new Set((results[3] || []).map((d) => String(d._id || d.id))));
+
+      if (drivesRes.status === 'fulfilled') {
+        const list = Array.isArray(drivesRes.value?.drives) ? drivesRes.value.drives : [];
+        setDrives(list);
+        setDrivesTotal(
+          typeof drivesRes.value?.total === 'number' ? drivesRes.value.total : list.length
+        );
+      } else {
+        setDrives([]);
+        setDrivesTotal(0);
+        setError(drivesRes.reason?.message || 'Unable to load placement drives.');
+      }
+
+      const failedStudentParts = [];
+      if (appsRes.status === 'fulfilled') {
+        setApplications(Array.isArray(appsRes.value) ? appsRes.value : []);
+      } else {
+        setApplications([]);
+        if (isStudent) failedStudentParts.push('application status');
+      }
+
+      if (recsRes.status === 'fulfilled') {
+        setRecommendations(Array.isArray(recsRes.value) ? recsRes.value : []);
+      } else {
+        setRecommendations([]);
+        if (isStudent) failedStudentParts.push('recommendations');
+      }
+
+      if (savedRes.status === 'fulfilled') {
+        const savedRows = Array.isArray(savedRes.value) ? savedRes.value : [];
+        setSavedIds(new Set(savedRows.map((d) => String(d._id || d.id))));
+      } else {
+        setSavedIds(new Set());
+        if (isStudent) failedStudentParts.push('saved jobs');
+      }
+
+      if (failedStudentParts.length > 0 && drivesRes.status === 'fulfilled') {
+        setStudentWarning(
+          `Drives loaded, but we could not load your ${failedStudentParts.join(', ')}. Try refreshing or signing in again.`
+        );
+      }
     } catch (e) {
       setError(e.message || 'Unable to load placement drives.');
     } finally {
@@ -58,6 +102,10 @@ export const OpportunitiesPage = () => {
   useEffect(() => {
     load();
   }, [user?.id, user?.role]);
+
+  useEffect(() => {
+    setPage(1);
+  }, [search, industry, jobType, course, savedOnly]);
 
   const industryOptions = useMemo(() => {
     const seen = new Map();
@@ -134,7 +182,17 @@ export const OpportunitiesPage = () => {
     setJobType('All');
     setCourse('All');
     setSavedOnly(false);
+    setPage(1);
   };
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
+  const pageStart = filtered.length === 0 ? 0 : (safePage - 1) * PAGE_SIZE + 1;
+  const pageEnd = Math.min(safePage * PAGE_SIZE, filtered.length);
+  const pagedDrives = useMemo(
+    () => filtered.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE),
+    [filtered, safePage]
+  );
 
   const toggleSave = async (drive) => {
     if (!user) {
@@ -263,8 +321,12 @@ export const OpportunitiesPage = () => {
 
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#66739A]">
           <span>
-            Showing <strong className="text-[#20245B]">{filtered.length}</strong> of{' '}
-            <strong className="text-[#20245B]">{drives.length}</strong> placement drives
+            Showing{' '}
+            <strong className="text-[#20245B]">
+              {filtered.length === 0 ? '0' : `${pageStart}–${pageEnd}`}
+            </strong>{' '}
+            of <strong className="text-[#20245B]">{filtered.length}</strong> placement drives
+            {hasActiveFilters && drivesTotal > 0 ? ` (from ${drivesTotal} total)` : ''}
           </span>
           <div className="flex items-center gap-2">
             {user?.role === 'student' && (
@@ -289,6 +351,15 @@ export const OpportunitiesPage = () => {
         </div>
       </div>
 
+      {studentWarning && !error && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-800">
+          <span>{studentWarning}</span>
+          <button type="button" onClick={load} className="font-bold underline">
+            Retry
+          </button>
+        </div>
+      )}
+
       {loading ? (
         <p className="rounded-xl border border-[#DCE3F5] bg-white p-6 text-sm text-[#66739A]">
           Loading placement drives…
@@ -296,13 +367,14 @@ export const OpportunitiesPage = () => {
       ) : error ? (
         <div className="rounded-xl border border-rose-200 bg-rose-50 p-5 text-sm text-rose-700">
           {error}
-          <button onClick={load} className="ml-3 font-bold underline">
+          <button type="button" onClick={load} className="ml-3 font-bold underline">
             Retry
           </button>
         </div>
       ) : filtered.length ? (
-        <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-5">
-          {filtered.map((d) => {
+        <>
+          <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-5">
+            {pagedDrives.map((d) => {
             const id = d._id || d.id;
             const hasApplied = applied.has(String(id));
             const typeLabel = d.jobType || d.opportunityType || 'Opportunity';
@@ -401,7 +473,34 @@ export const OpportunitiesPage = () => {
               </article>
             );
           })}
-        </div>
+          </div>
+          {totalPages > 1 && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#DCE3F5] bg-white px-4 py-3 text-xs text-[#66739A]">
+              <span>
+                Page <strong className="text-[#20245B]">{safePage}</strong> of{' '}
+                <strong className="text-[#20245B]">{totalPages}</strong>
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={safePage <= 1}
+                  onClick={() => setPage((p) => Math.max(1, p - 1))}
+                  className="rounded-lg border border-[#DCE3F5] px-3 py-1.5 font-semibold text-[#252B63] hover:bg-[#F5F6FF] disabled:opacity-40"
+                >
+                  Previous
+                </button>
+                <button
+                  type="button"
+                  disabled={safePage >= totalPages}
+                  onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                  className="rounded-lg border border-[#DCE3F5] px-3 py-1.5 font-semibold text-[#252B63] hover:bg-[#F5F6FF] disabled:opacity-40"
+                >
+                  Next
+                </button>
+              </div>
+            </div>
+          )}
+        </>
       ) : (
         <div className="rounded-2xl border border-dashed border-[#BFC9E6] bg-white py-14 text-center">
           <BriefcaseBusiness className="mx-auto h-8 w-8 text-[#66739A]" />

@@ -419,6 +419,7 @@ const createDrive = async (req, res) => {
       driveDate: req.body.driveDate || null,
       status: req.body.status || "Open",
       isActive: true,
+      createdBy: req.user._id,
     });
     if (String(drive.status || "Open") === "Open") {
       User.find({ role: "student", isActive: { $ne: false } })
@@ -443,12 +444,50 @@ const createDrive = async (req, res) => {
   }
 };
 
+const ADMIN_DRIVE_UPDATE_FIELDS = [
+  "companyName",
+  "industry",
+  "jobRole",
+  "description",
+  "location",
+  "jobType",
+  "opportunityType",
+  "package",
+  "ctc",
+  "stipend",
+  "workMode",
+  "vacancies",
+  "qualification",
+  "eligibility",
+  "eligibleCourses",
+  "eligibleDepartments",
+  "eligibleSemesters",
+  "graduationYear",
+  "academicYear",
+  "minCGPA",
+  "maxBacklogs",
+  "skills",
+  "selectionProcess",
+  "requiredDocuments",
+  "applicationDeadline",
+  "driveDate",
+  "status",
+  "isActive",
+];
+
 const updateDrive = async (req, res) => {
   try {
-    const drive = await PlacementDrive.findByIdAndUpdate(req.params.driveId, req.body, {
-      new: true,
-      runValidators: true,
-    });
+    if (!mongoose.Types.ObjectId.isValid(req.params.driveId)) {
+      return res.status(400).json({ success: false, message: "Invalid placement drive ID." });
+    }
+    const safePatch = Object.fromEntries(
+      Object.entries(req.body || {}).filter(([key]) => ADMIN_DRIVE_UPDATE_FIELDS.includes(key))
+    );
+    const drive = await PlacementDrive.findByIdAndUpdate(
+      req.params.driveId,
+      { $set: safePatch },
+      { new: true, runValidators: true }
+    );
     if (!drive) return res.status(404).json({ success: false, message: "Placement drive not found." });
     return res.json({ success: true, message: "Placement drive updated.", drive });
   } catch (error) {
@@ -459,6 +498,9 @@ const updateDrive = async (req, res) => {
 
 const deleteDrive = async (req, res) => {
   try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.driveId)) {
+      return res.status(400).json({ success: false, message: "Invalid placement drive ID." });
+    }
     const drive = await PlacementDrive.findByIdAndDelete(req.params.driveId);
     if (!drive) return res.status(404).json({ success: false, message: "Placement drive not found." });
     await Application.deleteMany({ driveId: drive._id });

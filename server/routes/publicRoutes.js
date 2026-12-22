@@ -158,6 +158,15 @@ router.get("/placement-drives", async (req, res) => {
         ? req.query.jobType.trim()
         : "";
 
+    const course =
+      typeof req.query.course === "string"
+        ? req.query.course.trim()
+        : "";
+
+    const pageNum = Math.max(1, Number.parseInt(req.query.page, 10) || 1);
+    const limitNum = Math.min(100, Math.max(1, Number.parseInt(req.query.limit, 10) || 50));
+    const skipNum = (pageNum - 1) * limitNum;
+
     const query = {
       isActive: true,
       status: {
@@ -180,21 +189,13 @@ router.get("/placement-drives", async (req, res) => {
       );
 
       query.$or = [
-        {
-          companyName: keywordRegex,
-        },
-        {
-          industry: keywordRegex,
-        },
-        {
-          jobRole: keywordRegex,
-        },
-        {
-          description: keywordRegex,
-        },
-        {
-          skills: keywordRegex,
-        },
+        { companyName: keywordRegex },
+        { industry: keywordRegex },
+        { jobRole: keywordRegex },
+        { description: keywordRegex },
+        { location: keywordRegex },
+        { eligibleCourses: keywordRegex },
+        { skills: keywordRegex },
       ];
     }
 
@@ -223,13 +224,32 @@ router.get("/placement-drives", async (req, res) => {
         /[.*+?^${}()|[\]\\]/g,
         "\\$&"
       );
-      query.jobType = new RegExp(`^${escapedJobType}$`, "i");
+      query.$and = query.$and || [];
+      query.$and.push({
+        $or: [
+          { jobType: new RegExp(`^${escapedJobType}$`, "i") },
+          { opportunityType: new RegExp(`^${escapedJobType}$`, "i") },
+        ],
+      });
     }
 
-    const drives = await PlacementDrive.find(query)
-      .sort({ createdAt: -1 })
-      .limit(50)
-      .lean();
+    if (course && course !== "All") {
+      const escapedCourse = course.replace(
+        /[.*+?^${}()|[\]\\]/g,
+        "\\$&"
+      );
+      query.eligibleCourses = new RegExp(escapedCourse, "i");
+    }
+
+    const [total, drives] = await Promise.all([
+      PlacementDrive.countDocuments(query),
+      PlacementDrive.find(query)
+        .sort({ createdAt: -1 })
+        .skip(skipNum)
+        .limit(limitNum)
+        .lean(),
+    ]);
+
     const normalizedDrives = drives.map((drive) => {
       const inferredType = /\bintern(ship)?\b/i.test(drive.jobRole || "") ? "Internship" : "";
       const type = drive.opportunityType === "All" ? "" : (drive.opportunityType || inferredType || drive.jobType || "Full-time");
@@ -238,14 +258,18 @@ router.get("/placement-drives", async (req, res) => {
 
     return res.status(200).json({
       success: true,
-
       count: normalizedDrives.length,
-
+      total,
+      page: pageNum,
+      limit: limitNum,
+      totalPages: Math.max(1, Math.ceil(total / limitNum)),
       search: {
         keyword,
         location,
+        industry,
+        jobType,
+        course,
       },
-
       drives: normalizedDrives,
     });
   } catch (error) {

@@ -4,6 +4,7 @@ import { Sidebar } from './Sidebar';
 import { Menu, Bell, Globe, Check, X, ChevronRight, GraduationCap, User, LogOut, ChevronDown, Megaphone } from 'lucide-react';
 import { api } from '../../services/api';
 import { io } from 'socket.io-client';
+import { getSocketUrl } from '../../utils/apiUrl';
 
 export const DashboardLayout = ({ currentTab, onSelectTab, title, subtitle, children, actions }) => {
   const { user, navigate, logout } = useAuth();
@@ -45,9 +46,7 @@ export const DashboardLayout = ({ currentTab, onSelectTab, title, subtitle, chil
   useEffect(() => {
     const token = localStorage.getItem('kmv_placement_auth_token');
     if (!token || (!user?._id && !user?.id)) return;
-    const apiUrl = import.meta.env.VITE_API_URL
-      ? import.meta.env.VITE_API_URL.replace(/\/api\/?$/, '')
-      : window.location.origin;
+    const apiUrl = getSocketUrl();
     const socket = io(apiUrl, { auth: { token }, transports: ['websocket', 'polling'], reconnection: true });
     socket.on('notification:new', (notification) => {
       setNotifications((items) => [

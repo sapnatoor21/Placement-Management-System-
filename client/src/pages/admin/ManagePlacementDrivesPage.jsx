@@ -40,14 +40,19 @@ export const ManagePlacementDrivesPage = () => {
   const [customJobType, setCustomJobType] = useState('');
   const [customIndustry, setCustomIndustry] = useState('');
   const [busy, setBusy] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
   const load = async () => {
+    setLoading(true);
     setError('');
     try {
-      setDrives(await api.admin.getDrives());
+      const rows = await api.admin.getDrives();
+      setDrives(Array.isArray(rows) ? rows : []);
     } catch (e) {
       setError(e.message || 'Unable to load placement drives.');
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -453,7 +458,12 @@ export const ManagePlacementDrivesPage = () => {
             </div>
           </article>
         ))}
-        {!error && !drives.length && (
+        {loading && (
+          <p className="rounded-xl border border-[#DCE3F5] bg-white p-6 text-center text-sm text-slate-500">
+            Loading placement drives…
+          </p>
+        )}
+        {!loading && !error && !drives.length && (
           <p className="rounded-xl border border-dashed p-8 text-center text-sm text-slate-500">
             No placement drives have been created yet.
           </p>

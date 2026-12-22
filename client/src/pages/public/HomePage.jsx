@@ -22,8 +22,13 @@ export const HomePage = ({ onNavigate }) => {
   const [loadError, setLoadError] = useState('');
   const [retryKey, setRetryKey] = useState(0);
 
+  const [drivesError, setDrivesError] = useState(false);
+
   useEffect(() => {
     let active = true;
+    setLoading(true);
+    setLoadError('');
+    setDrivesError(false);
     Promise.allSettled([
       api.announcements.getAnnouncements(),
       api.public.getHomeStats(),
@@ -40,16 +45,27 @@ export const HomePage = ({ onNavigate }) => {
               ? result
               : result?.announcements || result?.notices || result?.data?.announcements || []
           );
-        } else errors.push('notices');
+        } else {
+          setNotices([]);
+          errors.push('notices');
+        }
         if (statsResult.status === 'fulfilled') {
           setStats(statsResult.value.statistics || statsResult.value.stats || null);
-        } else errors.push('statistics');
+        } else {
+          setStats(null);
+          errors.push('statistics');
+        }
         if (highlightResult.status === 'fulfilled') {
           setHighlights(highlightResult.value.highlights || null);
         } else setHighlights(null);
         if (drivesResult.status === 'fulfilled') {
           setDrives(Array.isArray(drivesResult.value) ? drivesResult.value : []);
-        } else setDrives([]);
+          setDrivesError(false);
+        } else {
+          setDrives([]);
+          setDrivesError(true);
+          errors.push('placement drives');
+        }
         if (errors.length) setLoadError(`Could not load ${errors.join(', ')}. Please retry.`);
       })
       .finally(() => {
@@ -227,6 +243,21 @@ export const HomePage = ({ onNavigate }) => {
                 </button>
               </article>
             ))}
+          </div>
+        ) : drivesError ? (
+          <div className="mt-5 rounded-2xl border border-rose-200 bg-rose-50 p-6 text-center text-sm text-rose-700">
+            Unable to load placement drives right now.{' '}
+            <button
+              onClick={() => {
+                setLoading(true);
+                setLoadError('');
+                setDrivesError(false);
+                setRetryKey((value) => value + 1);
+              }}
+              className="font-bold underline"
+            >
+              Retry
+            </button>
           </div>
         ) : (
           <div className="mt-5 rounded-2xl border border-dashed border-[#C9D5EC] bg-white p-7 text-center">

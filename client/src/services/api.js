@@ -1,5 +1,7 @@
 
-const API_BASE_URL = (import.meta.env.VITE_API_URL || '/api').replace(/\/$/, '');
+import { getApiBaseUrl } from '../utils/apiUrl';
+
+const API_BASE_URL = getApiBaseUrl();
 const TOKEN_KEY = 'kmv_placement_auth_token';
 
 async function request(endpoint, options = {}) {
@@ -327,6 +329,7 @@ export const api = {
     },
     async getSiteSettings() { const r = await request('/public/site-settings'); return r.settings || {}; },
     async getPlacementHighlights() { return request('/public/placement-highlights'); },
+    async getLocations() { const r = await request('/public/locations'); return getArray(r, 'locations'); },
     async askAI(question) {
       return request('/advanced/ask-ai', { method: 'POST', body: JSON.stringify({ question }) });
     },
@@ -337,9 +340,29 @@ export const api = {
 
   // Placement drives
   drives: {
-    async getAllDrives() {
-      const result = await request('/public/placement-drives');
-      return getArray(result, 'drives');
+    async searchDrives(params = {}) {
+      const qs = new URLSearchParams();
+      Object.entries(params || {}).forEach(([k, v]) => {
+        if (v !== undefined && v !== null && String(v).trim() !== '' && String(v) !== 'All') {
+          qs.set(k, String(v).trim());
+        }
+      });
+      const query = qs.toString();
+      const result = await request(`/public/placement-drives${query ? `?${query}` : ''}`);
+      const drives = getArray(result, 'drives');
+      const total = Number.isFinite(Number(result?.total)) ? Number(result.total) : drives.length;
+      return {
+        drives,
+        count: Number.isFinite(Number(result?.count)) ? Number(result.count) : drives.length,
+        total,
+        page: Number(result?.page || params.page || 1),
+        limit: Number(result?.limit || params.limit || 50),
+        totalPages: Number(result?.totalPages || 1),
+      };
+    },
+    async getAllDrives(params = {}) {
+      const { drives } = await this.searchDrives(params);
+      return drives;
     },
   },
 

@@ -118,11 +118,28 @@ const extractHost = (value) => {
   return raw;
 };
 
+const expandPreviewSiblings = (origins) => {
+  const expanded = new Set(origins);
+  for (const origin of origins) {
+    try {
+      const u = new URL(origin);
+      if (u.hostname.startsWith("ais-dev-")) {
+        expanded.add(`${u.protocol}//${u.hostname.replace(/^ais-dev-/, "ais-pre-")}${u.port ? `:${u.port}` : ""}`);
+      } else if (u.hostname.startsWith("ais-pre-")) {
+        expanded.add(`${u.protocol}//${u.hostname.replace(/^ais-pre-/, "ais-dev-")}${u.port ? `:${u.port}` : ""}`);
+      }
+    } catch {}
+  }
+  return Array.from(expanded);
+};
+
+const expandedAllowedOrigins = expandPreviewSiblings(allowedOrigins);
+
 const isOriginAllowed = (origin, requestHostHeader) => {
   const normalizedOrigin = toOriginOnly(origin);
   if (!normalizedOrigin) return true;
-  if (allowedOrigins.length === 0) return true;
-  if (allowedOrigins.includes(normalizedOrigin)) return true;
+  if (expandedAllowedOrigins.length === 0) return true;
+  if (expandedAllowedOrigins.includes(normalizedOrigin)) return true;
   if (
     normalizedOrigin.startsWith("http://localhost:") ||
     normalizedOrigin.startsWith("http://127.0.0.1:")
@@ -134,6 +151,12 @@ const isOriginAllowed = (origin, requestHostHeader) => {
     try {
       const originHost = new URL(normalizedOrigin).host.toLowerCase();
       if (originHost === reqHost) return true;
+      if (
+        originHost.replace(/^ais-pre-/, "ais-dev-") ===
+        reqHost.replace(/^ais-pre-/, "ais-dev-")
+      ) {
+        return true;
+      }
     } catch {}
   }
   return false;
@@ -308,6 +331,22 @@ app.use("/api", (req, res) => {
     success: false,
     message: "API route not found.",
   });
+});
+
+// Direct read-only downloads for generated MCA presentation files
+const presentationDownloads = {
+  "Placement_Management_System_MCA_Sem_III.pptx":
+    "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  "Placement_Management_System_MCA_Sem_III.pdf": "application/pdf",
+};
+app.get("/downloads/:filename", (req, res, next) => {
+  const filename = path.basename(String(req.params.filename || ""));
+  const mimeType = presentationDownloads[filename];
+  if (!mimeType) return next();
+  const filePath = path.join(__dirname, "..", "presentation", filename);
+  if (!fs.existsSync(filePath)) return res.status(404).send("File not found.");
+  res.setHeader("Content-Type", mimeType);
+  return res.download(filePath, filename);
 });
 
 // Serve built frontend (client/dist) in single-process mode

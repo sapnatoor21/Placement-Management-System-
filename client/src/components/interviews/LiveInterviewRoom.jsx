@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Room, RoomEvent, Track } from 'livekit-client';
 import { io } from 'socket.io-client';
+import { getSocketUrl } from '../../utils/apiUrl';
 import Editor from '@monaco-editor/react';
 import {
   Video,
@@ -278,9 +279,7 @@ export const LiveInterviewRoom = ({
     init();
 
     const token = localStorage.getItem('kmv_placement_auth_token');
-    const apiUrl = import.meta.env.VITE_API_URL
-      ? import.meta.env.VITE_API_URL.replace(/\/api\/?$/, '')
-      : window.location.origin;
+    const apiUrl = getSocketUrl();
 
     const socket = io(apiUrl, { auth: { token }, transports: ['websocket', 'polling'] });
     socketRef.current = socket;

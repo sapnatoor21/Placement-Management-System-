@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { api } from '../../services/api';
 import { StatCard } from '../../components/common/StatCard';
@@ -12,33 +12,28 @@ export const RecruiterDashboard = ({ onSelectTab }) => {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
 
-  useEffect(() => {
+  const loadRecruiterData = useCallback(async () => {
     if (!user) return;
-    let active = true;
-    const loadRecruiterData = async () => {
-      setLoading(true);
-      setLoadError('');
-      try {
-        const [myDrives, allApps] = await Promise.all([
-          api.recruiter.getMyDrives(user.id),
-          api.recruiter.getApplications(),
-        ]);
-        if (active) {
-          setDrives(myDrives);
-          setApplicants(allApps);
-        }
-      } catch (err) {
-        console.error('Error loading recruiter dashboard', err);
-        if (active) setLoadError(err.message || 'Unable to load recruiter dashboard data.');
-      } finally {
-        if (active) setLoading(false);
-      }
-    };
-    loadRecruiterData();
-    return () => {
-      active = false;
-    };
+    setLoading(true);
+    setLoadError('');
+    try {
+      const [myDrives, allApps] = await Promise.all([
+        api.recruiter.getMyDrives(user.id),
+        api.recruiter.getApplications(),
+      ]);
+      setDrives(Array.isArray(myDrives) ? myDrives : []);
+      setApplicants(Array.isArray(allApps) ? allApps : []);
+    } catch (err) {
+      console.error('Error loading recruiter dashboard', err);
+      setLoadError(err.message || 'Unable to load recruiter dashboard data.');
+    } finally {
+      setLoading(false);
+    }
   }, [user]);
+
+  useEffect(() => {
+    loadRecruiterData();
+  }, [loadRecruiterData]);
 
   const shortlistedCount = applicants.filter((a) =>
     ['shortlisted', 'assessment_round', 'interview_scheduled', 'selected'].includes(a.status)
@@ -85,8 +80,15 @@ export const RecruiterDashboard = ({ onSelectTab }) => {
       </div>
 
       {loadError && (
-        <div className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-xs text-rose-700">
-          {loadError}
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 p-4 text-xs text-rose-700">
+          <span>{loadError}</span>
+          <button
+            type="button"
+            onClick={loadRecruiterData}
+            className="rounded-lg border border-rose-300 bg-white px-3 py-1.5 font-bold text-rose-700 hover:bg-rose-100"
+          >
+            Retry
+          </button>
         </div>
       )}
 

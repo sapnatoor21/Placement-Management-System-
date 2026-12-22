@@ -10,6 +10,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { api } from '../../services/api';
+import { getSocketUrl } from '../../utils/apiUrl';
 import { useAuth } from '../../context/AuthContext';
 import { io } from 'socket.io-client';
 
@@ -94,9 +95,7 @@ export const NotificationsPage = () => {
 
   useEffect(() => {
     const token = localStorage.getItem('kmv_placement_auth_token');
-    const apiUrl = import.meta.env.VITE_API_URL
-      ? import.meta.env.VITE_API_URL.replace(/\/api\/?$/, '')
-      : window.location.origin;
+    const apiUrl = getSocketUrl();
     if (!token) return undefined;
     const socket = io(apiUrl, { auth: { token }, transports: ['websocket', 'polling'], reconnection: true });
     socket.on('notification:new', (notification) => {
